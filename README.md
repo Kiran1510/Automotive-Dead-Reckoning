@@ -367,12 +367,13 @@ A second job, `full-drive`, checks the headline number. It rebuilds the full 41-
 ├── tests/fixtures/                    # CI fixture bag + pinned calibration snapshot
 ├── .github/workflows/ci.yml           # CI definition
 ├── circle_data/, driving_data/        # original lab scripts and CSVs, kept for reference
+├── report/lab5_report.tex            # LaTeX source of Lab5 Report.pdf (figures come from build/)
 ├── requirements.txt
 ├── Lab5 Report.pdf
 └── README.md
 ```
 
-The legacy `circle_data/` and `driving_data/` top-level directories contain the original lab CSVs/scripts; they're kept for reference but are not part of the new pipeline. The same fixes as in `scripts/` (magnetometer yaw sign, accelerometer sign, trajectory alignment, one clock for IMU and GPS) have been applied to the legacy scripts, so they no longer match `Lab5 Report.pdf` exactly. Everything new is under `scripts/` and `data/` / `build/`.
+The legacy `circle_data/` and `driving_data/` top-level directories contain the original lab CSVs/scripts; they're kept for reference but are not part of the new pipeline. The same fixes as in `scripts/` (magnetometer yaw sign, accelerometer sign, trajectory alignment, one clock for IMU and GPS) have been applied to the legacy scripts, so they no longer reproduce the original November 2025 report (in the repository history). The revised `Lab5 Report.pdf` describes `scripts/`, not these. Everything new is under `scripts/` and `data/` / `build/`.
 
 ---
 
@@ -419,7 +420,11 @@ Make sure your `rosbags` version is recent (≥ 0.10): `.venv/bin/pip install -U
 - **Velocity fusion**: complementary filter, LPF GPS at 0.10 Hz + HPF IMU at 0.10 Hz. Forward acceleration is −acc_x, because the VN-100's x axis points to the rear of the car (`velocity.py` prints a correlation that checks this sign). UTM-based GPS distance by default for consistency with the trajectory frame; Haversine and Pythagorean lat/lon available as alternatives via flag.
 - **Trajectory alignment**: IMU and GPS share one clock, zeroed at the first IMU sample. The dead-reckoned path starts at the first GPS fix and is rotated so its direction over the first 30 s of motion matches the GPS path's direction over the same window (both sampled at the GPS fix times, both from a distance-weighted centroid). This is more robust than the original 2-point GPS estimate at low speed, and than comparing against a single initial yaw sample when the car turns while pulling away.
 
-`Lab5 Report.pdf` is the original course lab report. It was written before the rewrite, so it describes the older methods.
+`Lab5 Report.pdf` is the lab report, revised in December 2026 to describe this pipeline, its results and the GPS-outage experiment; it replaces the original November 2025 submission, which is in the repository history. Rebuild it from `report/lab5_report.tex` with [Tectonic](https://tectonic-typesetting.github.io/):
+
+```bash
+cd report && tectonic lab5_report.tex && mv lab5_report.pdf "../Lab5 Report.pdf"
+```
 
 ---
 
