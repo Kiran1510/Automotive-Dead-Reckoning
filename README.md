@@ -355,14 +355,14 @@ Make sure your `rosbags` version is recent (≥ 0.10): `.venv/bin/pip install -U
 
 ## Methods (summary)
 
-- **Magnetometer calibration**: Fitzgibbon-Pilu-Fisher direct ellipse fit on the `circle_data` recording, giving 2-D hard-iron offset + soft-iron matrix. Quality metric (radius-std after correction) is 5.5% tighter than the old midpoint-of-min/max approach.
-- **Gyro / accelerometer bias**: mean of stationary `idle_car` readings (replaces "first 10 s of driving" — which we verified was *not* actually stationary on this dataset).
-- **Mount-tilt analysis**: cross-checks the gravity vector across all three stationary windows (idle_car, engine_on, first-10s-of-driving). Pitch is stable across recordings → fixed 3-D printed mount; roll spreads with parking-spot camber.
+- **Magnetometer calibration**: Fitzgibbon-Pilu-Fisher direct ellipse fit on the `circle_data` recording, giving 2-D hard-iron offset + soft-iron matrix. Quality metric (radius-std after correction) is 5.5% tighter than the old approach (min/max-midpoint hard iron, then a centered ellipse fit for soft iron).
+- **Gyro / accelerometer bias**: mean of stationary `idle_car` readings (replaces the old whole-drive mean for the gyro and the old "first 10 s of driving" for the accelerometer — a window we verified was *not* actually stationary on this dataset).
+- **Mount-tilt analysis**: cross-checks the gravity vector across three windows (idle_car, engine_on, and the first 10 s of driving, which is not fully stationary). Pitch is stable across recordings → fixed 3-D printed mount; roll spreads with parking-spot camber.
 - **Heading fusion**: defaults to a Kalman filter with state `[yaw, gyro_bias]`, magnetometer measurement at every IMU sample, GPS course as an additional observation when speed > 3 m/s.
 - **Velocity fusion**: complementary filter, LPF GPS at 0.10 Hz + HPF IMU at 0.10 Hz. UTM-based GPS distance by default for consistency with the trajectory frame; Haversine and Pythagorean lat/lon available as alternatives via flag.
 - **Trajectory alignment**: initial heading from a weighted centroid over the first 30 s of moving GPS samples (more robust than the original 2-point estimate at low speed).
 
-A more detailed write-up is in `Lab5 Report.pdf`.
+`Lab5 Report.pdf` is the original course lab report. It was written before the rewrite, so it describes the older methods.
 
 ---
 
