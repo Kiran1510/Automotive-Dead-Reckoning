@@ -13,9 +13,10 @@ Outputs:
   build/<dataset>/trajectory.csv             — t, xe, xn, gps_e, gps_n (ground truth interp)
   build/<dataset>/trajectory_imu_vs_gps.png  — overlay of dead-reckoned vs GPS
 
-The initial-heading alignment uses the FIRST_HEADING_SECONDS leading window
-of GPS motion (vs the old single 2-point estimate) when the car is moving;
-this is more robust to GPS noise at low speed.
+The initial-heading alignment compares the GPS and dead-reckoned path directions
+over the same FIRST_HEADING_SECONDS leading window of motion (vs the old 2-point
+GPS estimate against the initial yaw sample); this is more robust to GPS noise at
+low speed and to the car turning while it pulls away.
 """
 
 import argparse
@@ -114,13 +115,21 @@ def main():
     gps_e = utm_e - utm_e[0]
     gps_n = utm_n - utm_n[0]
 
-    # -- Alignment: NEW uses a window over moving GPS, OLD uses the original 2-point estimate.
+    # -- Alignment: NEW compares the GPS and dead-reckoned path directions over the same
+    # leading window of motion; OLD uses the original 2-point GPS estimate against the
+    # initial yaw sample. A single yaw sample at t=0 is the parked heading, which can differ
+    # a lot from the direction travelled over the window, so NEW measures both paths alike.
     gps_heading_new, method = estimate_initial_gps_heading(utm_e, utm_n, t_gps,
                                                             FIRST_HEADING_SECONDS, MIN_SPEED_M_S)
+    imu_heading_new, _ = estimate_initial_gps_heading(xe, xn, t_imu,
+                                                      FIRST_HEADING_SECONDS, MIN_SPEED_M_S)
     gps_heading_old = float(np.arctan2(utm_n[1] - utm_n[0], utm_e[1] - utm_e[0]))
+    # The GPS headings are math-convention angles (CCW from east), while the dead-reckoned
+    # path starts in direction -yaw[0] (see the projection above), so the OLD rotation that
+    # takes the path's initial direction onto the GPS heading is gps_heading + yaw[0].
     imu_heading_initial = float(yaw_heading[0])
-    rot_new = gps_heading_new - imu_heading_initial
-    rot_old = gps_heading_old - imu_heading_initial
+    rot_new = gps_heading_new - imu_heading_new
+    rot_old = gps_heading_old + imu_heading_initial
 
     xe_new, xn_new = rotate2d(xe, xn, rot_new)
     xe_old, xn_old = rotate2d(xe, xn, rot_old)
@@ -142,6 +151,7 @@ def main():
     print()
     print("  initial-heading alignment:")
     print(f"    NEW ({method}): {np.degrees(gps_heading_new):+.2f}°")
+    print(f"    dead-reckoned path heading, same window:      {np.degrees(imu_heading_new):+.2f}°")
     print(f"    OLD (2-point estimate):                       {np.degrees(gps_heading_old):+.2f}°")
     print(f"    IMU initial yaw_fused:                        {np.degrees(imu_heading_initial):+.2f}°")
     print(f"    rotation applied (NEW): {np.degrees(rot_new):+.2f}°  (OLD: {np.degrees(rot_old):+.2f}°)")
