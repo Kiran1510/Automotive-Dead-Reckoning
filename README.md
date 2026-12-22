@@ -345,7 +345,13 @@ Activate the venv first, or call its Python explicitly:
 
 ### `error: .../data/driving_data does not look like a ROS2 bag (no metadata.yaml)`
 
-The script is looking for the standard ROS2 bag layout. Check that each dataset directory contains both the `.mcap` file *and* `metadata.yaml`. If you only have the `.mcap`, you can synthesize the metadata with `ros2 bag info <file>.mcap > metadata.yaml` (requires a ROS install), or grab it from someone who recorded the bag.
+The script is looking for the standard ROS2 bag layout. Check that each dataset directory contains both the `.mcap` file *and* `metadata.yaml`. If you only have the `.mcap`, regenerate the metadata with `ros2 bag reindex` (requires a ROS 2 install; checked with Jazzy):
+
+```bash
+ros2 bag reindex data/driving_data -s mcap   # writes data/driving_data/metadata.yaml
+```
+
+The reindexer only picks up files named `<directory>_<N>.mcap` (here `driving_data_0.mcap`); otherwise it reports "No storage files found for reindexing". Redirecting `ros2 bag info` into `metadata.yaml` does not work: it prints a human-readable summary, not the metadata file.
 
 ### Pipeline emits a sensible value at every stage but the final trajectory plot is wildly off
 
