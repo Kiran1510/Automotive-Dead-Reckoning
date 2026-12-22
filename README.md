@@ -317,13 +317,13 @@ Total runtime ~30 s. The fixture calibration JSON at `tests/fixtures/calibration
 │   └── map_trajectory.py              # GPS + IMU trajectories on map tiles
 ├── tests/fixtures/                    # CI fixture bag + pinned calibration snapshot
 ├── .github/workflows/ci.yml           # CI definition
-├── circle_data/, driving_data/        # original lab submission preserved for reference
+├── circle_data/, driving_data/        # original lab scripts and CSVs, kept for reference
 ├── requirements.txt
 ├── Lab5 Report.pdf
 └── README.md
 ```
 
-The legacy `circle_data/` and `driving_data/` top-level directories contain the original lab CSVs/scripts; they're kept for reference but are not part of the new pipeline. Everything new is under `scripts/` and `data/` / `build/`.
+The legacy `circle_data/` and `driving_data/` top-level directories contain the original lab CSVs/scripts; they're kept for reference but are not part of the new pipeline. The same two heading fixes as in `scripts/` (magnetometer yaw sign, trajectory alignment) have been applied to the legacy scripts, so they no longer match `Lab5 Report.pdf` exactly. Everything new is under `scripts/` and `data/` / `build/`.
 
 ---
 
