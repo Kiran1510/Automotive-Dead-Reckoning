@@ -91,7 +91,7 @@ Each recording captures different conditions; the pipeline needs all four:
 | `engine_on` | ~37 s | Parked, engine running | Same as idle_car, but with engine vibration. Used to characterize engine-induced magnetic offset and to inform Kalman noise tuning |
 | `driving_data` | ~41 min | Full Boston driving run | The main analysis target. Produces the final trajectory plot |
 
-If your file names differ, you can either rename to match the table above or point the scripts at custom directories — every script accepts `--build <dir>` and explicit paths.
+If your file names differ, you can either rename to match the table above or point the scripts at custom directories: the analysis scripts accept `--build <dir>`, and `bag_to_csv.py` takes an explicit bag path plus `--out <dir>`. `calibration.py` expects the four dataset directory names above.
 
 If you only want to see the pipeline run without obtaining the full bags, **CI does this on every push** against a 5-second fixture bag committed at `tests/fixtures/driving_tiny/` — see the workflow log at the badge link above.
 
@@ -181,7 +181,7 @@ On stationary bags, true yaw is constant, so each filter's output std measures i
 
 ## Scripts reference
 
-Every script supports `--help`. Quick summary:
+Every script except `inspect_bag.py` (which takes only an optional bag path) supports `--help`. Quick summary:
 
 | Script | One-line purpose | Reads | Writes |
 |---|---|---|---|
