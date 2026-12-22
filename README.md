@@ -2,7 +2,7 @@
 
 [![CI](https://github.com/Kiran1510/Automotive-Dead-Reckoning/actions/workflows/ci.yml/badge.svg)](https://github.com/Kiran1510/Automotive-Dead-Reckoning/actions/workflows/ci.yml)
 
-2-D position estimation for a vehicle using a VectorNav VN-100 IMU (40 Hz) and a BU-353N GPS (1 Hz). Originally a Northeastern University EECE 5554 lab; the pipeline has since been rewritten end-to-end with a bag→CSV converter, principled bias estimation from stationary recordings, a Kalman filter that uses GPS course as a yaw observation, and CI that exercises the whole chain on every push.
+2-D position estimation for a vehicle using a VectorNav VN-100 IMU (40 Hz) and a BU-353N GPS (1 Hz). Originally a Northeastern University EECE 5554 lab; the pipeline has since been rewritten end-to-end with a bag→CSV converter, principled bias estimation from stationary recordings, a Kalman filter that uses GPS course as a yaw observation, and CI that runs the chain from bag conversion to trajectory on every push.
 
 A 41-minute Boston drive ends with the dead-reckoned trajectory within **260 m mean / 425 m max** of GPS ground truth (Kalman heading, the default). The legacy `fused` heading (complementary filter: low-passed magnetometer + high-passed gyro) gives 763 m mean on the same drive.
 
@@ -277,7 +277,7 @@ The RTS smoother is provably optimal under linear-Gaussian assumptions and *does
 
 ## Continuous integration
 
-`.github/workflows/ci.yml` runs the full pipeline on every push and pull request against a committed 5-second fixture bag (`tests/fixtures/driving_tiny/`). It:
+`.github/workflows/ci.yml` runs the pipeline from bag conversion through trajectory on every push and pull request against a committed 5-second fixture bag (`tests/fixtures/driving_tiny/`). It does not run `calibration.py`, `verify_filter.py` or `map_trajectory.py`. It:
 
 1. Sets up Python 3.12 and installs `requirements.txt`
 2. Converts the fixture bag
