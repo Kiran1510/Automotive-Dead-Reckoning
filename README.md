@@ -4,7 +4,7 @@
 
 2-D position estimation for a vehicle using a VectorNav VN-100 IMU (40 Hz) and a BU-353N GPS (1 Hz). Originally a Northeastern University EECE 5554 lab; the pipeline has since been rewritten end-to-end with a calibrated bag→CSV converter, principled bias estimation from stationary recordings, a Kalman filter that uses GPS course as a yaw observation, and CI that exercises the whole chain on every push.
 
-A 41-minute Boston drive ends with the dead-reckoned trajectory within **260 m mean / 425 m max** of GPS ground truth (Kalman heading, the default). Older pipelines that relied on magnetometer alone for heading were 3× looser.
+A 41-minute Boston drive ends with the dead-reckoned trajectory within **260 m mean / 425 m max** of GPS ground truth (Kalman heading, the default). The legacy `fused` heading (complementary filter: low-passed magnetometer + high-passed gyro) gives 763 m mean on the same drive.
 
 ![Dead-reckoned trajectory (blue) vs GPS UTM ground truth (red) on the 41-minute Boston drive](build/driving_data/trajectory_imu_vs_gps.png)
 
