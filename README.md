@@ -339,7 +339,7 @@ Activate the venv first, or call its Python explicitly:
 ```
 (All examples in this README use the absolute `.venv/bin/python` path so this can't happen.)
 
-### `FileNotFoundError: data/driving_data/metadata.yaml`
+### `error: .../data/driving_data does not look like a ROS2 bag (no metadata.yaml)`
 
 The script is looking for the standard ROS2 bag layout. Check that each dataset directory contains both the `.mcap` file *and* `metadata.yaml`. If you only have the `.mcap`, you can synthesize the metadata with `ros2 bag info <file>.mcap > metadata.yaml` (requires a ROS install), or grab it from someone who recorded the bag.
 
