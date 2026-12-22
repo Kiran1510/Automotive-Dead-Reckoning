@@ -297,12 +297,11 @@ def main():
     yaw_gps = yaw_gps_constrained(t, gz, gyro_bias_z_new, t_gps, gps_course, cutoff_hz=0.5)
     # Tuning: sigma_mag=0.30 reflects the city-driving reality that the magnetometer
     # is noisy. sigma_gps=0.05 trusts GPS course strongly when it's available.
-    # The forward Kalman with these values gives the best post-drive trajectory
-    # (~3x lower error than yaw_fused). The RTS smoother is sensitive to this
+    # The forward Kalman with these values gives ~3x lower trajectory error than
+    # yaw_fused on driving_data. The RTS smoother is sensitive to this
     # tuning -- it makes the model's bias inference back-propagate to the initial
     # state, which on this 41-min dataset moves yaw_rts[0] away from the magnetometer
-    # initial reading. yaw_rts is therefore experimental on long sequences; use
-    # yaw_kalman for the cleanest post-drive trajectory.
+    # initial reading. On driving_data it still gives the lowest trajectory error.
     #
     # The magnetometer heading is measured from magnetic north through the sensor mount,
     # while GPS course is measured from grid east, so the two differ by a constant
@@ -359,7 +358,8 @@ def main():
     # Post-drive yaw sources -- these track the actual heading better than yaw_fused
     # over long drives because they incorporate GPS-course observations (Option 1)
     # or weight measurements explicitly (Option 3). Big divergence from yaw_fused
-    # is expected and desired: yaw_fused drifts because of magnetic interference.
+    # is expected: yaw_fused is referenced to magnetic north (the offset printed
+    # below) and follows local magnetic disturbances.
     print("  post-drive yaw sources:")
     print(f"    magnetometer-to-GPS-course offset added before the Kalman: {rad_deg(mag_offset)}")
     for name, y in [("yaw_gps   (Option 1)", yaw_gps),
@@ -368,7 +368,7 @@ def main():
         diff = y - new["yaw_fused"]
         print(f"    {name:<32}  max|d vs fused|={rad_deg(np.max(np.abs(diff)))}")
     print("    (large divergence is the point: these are anchored to GPS / weighted-optimal")
-    print("     while yaw_fused has known drift from city magnetic interference.)")
+    print("     while yaw_fused is referenced to magnetic north; see the offset above.)")
     print()
 
     # ---- Save yaw streams ----

@@ -68,11 +68,11 @@ def main():
                         choices=["fused", "quat", "gps", "kalman", "rts"], default="kalman",
                         help="Heading source from build/<dataset>/yaw.csv: "
                              "'kalman' (default) = forward Kalman filter (mag + GPS), "
-                             "best post-drive trajectory on driving_data (mean err 260 m); "
-                             "'fused' = legacy complementary mag/gyro (mean err 763 m); "
+                             "mean err 41.4 m on driving_data; "
+                             "'fused' = legacy complementary mag/gyro (mean err 132.3 m); "
                              "'quat' = VN-100 onboard quaternion; "
-                             "'gps' = complementary GPS-course/gyro (best endpoint, wanders mid-drive); "
-                             "'rts' = Kalman + RTS backward smoother (experimental, sensitive to noise tuning)")
+                             "'gps' = complementary GPS-course/gyro; "
+                             "'rts' = Kalman + RTS backward smoother (lowest error on driving_data, mean 30.0 m)")
     args = parser.parse_args()
 
     out_dir = args.build / args.dataset
