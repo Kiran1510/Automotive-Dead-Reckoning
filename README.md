@@ -121,7 +121,7 @@ build/<dataset>/dead_reckoning_comparison.png      ωẊ vs lateral-acc consiste
 build/<dataset>/trajectory_imu_vs_gps.png          final 2D dead-reckoned path vs GPS
 ```
 
-Each stage emits artifacts to `build/<dataset>/` (calibration writes `config/calibration.json`), and every stage after the converter prints a `new-vs-old` numeric comparison so any refactor is held to a "match or exceed" standard. The `build/` directory is gitignored except for PNG outputs (which are checked in so they're browsable on GitHub).
+Each stage emits artifacts to `build/<dataset>/` (calibration writes `config/calibration.json`), and every stage after the converter prints a `new-vs-old` numeric comparison so any refactor is held to a "match or exceed" standard. Generated CSV and JSON files in `build/` are gitignored; the PNG plots and the map exports (HTML/KML) are checked in so they're browsable on GitHub.
 
 ---
 
@@ -297,7 +297,7 @@ Total runtime ~30 s. The fixture calibration JSON at `tests/fixtures/calibration
 │   ├── driving_data/
 │   ├── engine_on/
 │   └── idle_car/
-├── build/                             # generated outputs (gitignored except PNGs)
+├── build/                             # generated outputs (CSV/JSON gitignored)
 │   ├── circle_data/                   # magnetometer_calibration.png + CSVs
 │   └── driving_data/                  # yaw / velocity / dead_reckon / trajectory plots + CSVs
 ├── config/
