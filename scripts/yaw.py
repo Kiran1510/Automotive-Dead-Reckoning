@@ -301,7 +301,7 @@ def main():
     # yaw_fused on driving_data. The RTS smoother is sensitive to this
     # tuning -- it makes the model's bias inference back-propagate to the initial
     # state, which on this 41-min dataset moves yaw_rts[0] away from the magnetometer
-    # initial reading. On driving_data it still gives the lowest trajectory error.
+    # initial reading. On driving_data its trajectory error is close to the forward Kalman's.
     #
     # The magnetometer heading is measured from magnetic north through the sensor mount,
     # while GPS course is measured from grid east, so the two differ by a constant

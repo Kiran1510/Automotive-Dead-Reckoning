@@ -4,7 +4,7 @@
 
 2-D position estimation for a vehicle using a VectorNav VN-100 IMU (40 Hz) and a BU-353N GPS (1 Hz). Originally a Northeastern University EECE 5554 lab; the pipeline has since been rewritten end-to-end with a bag→CSV converter, principled bias estimation from stationary recordings, a Kalman filter that uses GPS course as a yaw observation, and CI that runs the chain from bag conversion to trajectory on every push.
 
-A 41-minute Boston drive ends with the dead-reckoned trajectory within **41.4 m mean / 66.6 m max** of GPS ground truth (Kalman heading, the default). Both the forward speed and the Kalman heading are GPS-aided, so this measures the aided pipeline, not free inertial navigation. The legacy `fused` heading (complementary filter: low-passed magnetometer + high-passed gyro) gives 132.3 m mean on the same drive.
+A 41-minute Boston drive ends with the dead-reckoned trajectory within **37.1 m mean / 70.4 m max** of GPS ground truth (Kalman heading, the default). Both the forward speed and the Kalman heading are GPS-aided, so this measures the aided pipeline, not free inertial navigation. The legacy `fused` heading (complementary filter: low-passed magnetometer + high-passed gyro) gives 114.4 m mean on the same drive.
 
 ![Dead-reckoned trajectory (blue) vs GPS UTM ground truth (red) on the 41-minute Boston drive](build/driving_data/trajectory_imu_vs_gps.png)
 
@@ -206,7 +206,7 @@ Every script except `inspect_bag.py` (which takes only an optional bag path) sup
 
 The headline plot. Blue is the dead-reckoned path computed from the fused forward speed (`vel_fused`: GPS speed below 0.1 Hz plus integrated IMU acceleration above it) and the chosen yaw source; red is the GPS UTM ground truth. They should track each other closely; divergence reveals heading drift.
 
-With the default `--yaw-source kalman`, expect **41.4 m mean / 66.6 m max / 46.9 m final** error over the 41-minute drive.
+With the default `--yaw-source kalman`, expect **37.1 m mean / 70.4 m max / 46.9 m final** error over the 41-minute drive.
 
 ### `build/driving_data/trajectory_on_map.png`
 
@@ -261,19 +261,21 @@ Two complementary views of the legacy `yaw_fused` filter. The two-panel version 
 
 ## Yaw source comparison (the most interesting result)
 
-The complementary filter (`yaw_fused`) measures heading from magnetic north through the sensor mount, so it differs from GPS course by a roughly constant offset (74.8° on this drive, estimated by `yaw.py`) that also varies along the drive; the trajectory alignment has to absorb the offset. The Kalman and RTS streams use GPS course as an observation (with the magnetometer shifted by that offset), so their trajectories need almost no alignment rotation (+0.80° and −0.02°). Anchoring yaw to GPS course makes a measurable difference in trajectory accuracy:
+The complementary filter (`yaw_fused`) measures heading from magnetic north through the sensor mount, so it differs from GPS course by a roughly constant offset (74.8° on this drive, estimated by `yaw.py`) that also varies along the drive; the trajectory alignment has to absorb the offset. The Kalman and RTS streams use GPS course as an observation (with the magnetometer shifted by that offset), so their trajectories need almost no alignment rotation (−0.66° and −1.38°). Anchoring yaw to GPS course makes a measurable difference in trajectory accuracy:
 
 | `--yaw-source` | mean (m) | max (m) | final (m) | Notes |
 |---|---|---|---|---|
-| **`kalman`** (default) | 41.4 | 66.6 | 46.9 | Forward Kalman with magnetometer + GPS course |
-| `fused` | 132.3 | 250.6 | 240.7 | Legacy complementary filter (LPF mag + HPF gyro) |
-| `quat` | 529.7 | 1291.7 | 1277.9 | VN-100 onboard sensor fusion |
-| `gps` | 192.9 | 358.3 | **32.4** | GPS course / gyro complementary |
-| `rts` | **30.0** | **52.8** | 40.5 | Kalman + RTS backward smoother |
+| **`kalman`** (default) | **37.1** | **70.4** | 46.9 | Forward Kalman with magnetometer + GPS course |
+| `fused` | 114.4 | 243.5 | 241.0 | Legacy complementary filter (LPF mag + HPF gyro) |
+| `quat` | 550.9 | 1290.9 | 1281.1 | VN-100 onboard sensor fusion |
+| `gps` | 192.6 | 361.3 | **31.8** | GPS course / gyro complementary |
+| `rts` | 39.5 | 75.4 | 41.9 | Kalman + RTS backward smoother |
 
-`gps` follows GPS course closely while moving, but its alignment rotation comes out at −9.4° (the Kalman and RTS streams need under 1°), and that dominates its error. The drive is a loop whose GPS track ends 12.9 m from where it starts, so the final-error column says little on its own.
+`gps` follows GPS course closely while moving, but its alignment rotation comes out at −9.4° (the Kalman and RTS streams need under 1.5°), and that dominates its error. The drive is a loop whose GPS track ends 12.9 m from where it starts, so the final-error column says little on its own.
 
-The RTS smoother is provably optimal under linear-Gaussian assumptions and *does* outperform the forward Kalman on stationary data (verified with `verify_filter.py idle_car`: yaw_rts std 0.010° vs yaw_kalman 0.10°). On this drive it also gives the lowest trajectory error; `kalman` remains the default `--yaw-source`.
+The RTS smoother is provably optimal under linear-Gaussian assumptions and *does* outperform the forward Kalman on stationary data (verified with `verify_filter.py idle_car`: yaw_rts std 0.010° vs yaw_kalman 0.10°). On this drive its trajectory error is close to the forward Kalman's (39.5 vs 37.1 m mean); `kalman` remains the default `--yaw-source`.
+
+Treat differences of a few metres between `kalman` and `rts` as noise. The alignment rotation is estimated from the first 30 s of motion only, and the error over the whole drive is sensitive to it: rotating the aligned `kalman` path by a further −1° / +1° gives 46.6 / 37.7 m mean error, and the same ±1° moves `rts` to 53.7 / 30.7 m (`trajectory.py` prints this for every run).
 
 ---
 
@@ -362,7 +364,7 @@ Make sure your `rosbags` version is recent (≥ 0.10): `.venv/bin/pip install -U
 - **Mount-tilt analysis**: cross-checks the gravity vector across three windows (idle_car, engine_on, and the first 10 s of driving, which is not fully stationary). Pitch is stable across recordings → fixed 3-D printed mount; roll spreads with parking-spot camber.
 - **Heading fusion**: defaults to a Kalman filter with state `[yaw, gyro_bias]`, magnetometer measurement at every IMU sample (shifted by its constant offset to GPS course, estimated over the drive), GPS course as an additional observation when speed > 3 m/s. All yaw streams use the gyro's CW-positive sign; the magnetometer yaw is `atan2(-my, mx)` in the VN-100's x-forward, y-right, z-down frame.
 - **Velocity fusion**: complementary filter, LPF GPS at 0.10 Hz + HPF IMU at 0.10 Hz. UTM-based GPS distance by default for consistency with the trajectory frame; Haversine and Pythagorean lat/lon available as alternatives via flag.
-- **Trajectory alignment**: rotates the dead-reckoned path so its direction over the first 30 s of motion matches the GPS path's direction over the same window (both from a distance-weighted centroid). This is more robust than the original 2-point GPS estimate at low speed, and than comparing against a single initial yaw sample when the car turns while pulling away.
+- **Trajectory alignment**: IMU and GPS share one clock, zeroed at the first IMU sample. The dead-reckoned path starts at the first GPS fix and is rotated so its direction over the first 30 s of motion matches the GPS path's direction over the same window (both sampled at the GPS fix times, both from a distance-weighted centroid). This is more robust than the original 2-point GPS estimate at low speed, and than comparing against a single initial yaw sample when the car turns while pulling away.
 
 `Lab5 Report.pdf` is the original course lab report. It was written before the rewrite, so it describes the older methods.
 
