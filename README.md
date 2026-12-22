@@ -2,9 +2,9 @@
 
 [![CI](https://github.com/Kiran1510/Automotive-Dead-Reckoning/actions/workflows/ci.yml/badge.svg)](https://github.com/Kiran1510/Automotive-Dead-Reckoning/actions/workflows/ci.yml)
 
-2-D position estimation for a vehicle using a VectorNav VN-100 IMU (40 Hz) and a BU-353N GPS (1 Hz). Originally a Northeastern University EECE 5554 lab; the pipeline has since been rewritten end-to-end with a bag→CSV converter, principled bias estimation from stationary recordings, a Kalman filter that uses GPS course as a yaw observation, and CI that runs the chain from bag conversion to trajectory on every push.
+2-D position estimation for a vehicle using a VectorNav VN-100 IMU (40 Hz) and a BU-353N GPS (1 Hz). Originally a Northeastern University EECE 5554 lab; the pipeline has since been rewritten end-to-end with a bag→CSV converter, principled bias estimation from stationary recordings, a Kalman filter that uses GPS course as a yaw observation, and CI that runs the chain from bag conversion to trajectory on every push and re-checks the headline number on the full drive.
 
-A 41-minute Boston drive ends with the dead-reckoned trajectory within **39.1 m mean / 75.3 m max** of GPS ground truth (Kalman heading, the default). Both the forward speed and the Kalman heading are GPS-aided, so this measures the aided pipeline, not free inertial navigation. The legacy `fused` heading (complementary filter: low-passed magnetometer + high-passed gyro) gives 108.2 m mean on the same drive.
+A 41-minute Boston drive ends with the dead-reckoned trajectory within **39.1 m mean / 75.3 m max** of GPS ground truth (Kalman heading, the default). Both the forward speed and the Kalman heading are GPS-aided, so this measures the aided pipeline, not free inertial navigation. The legacy `fused` heading (complementary filter: low-passed magnetometer + high-passed gyro) gives 108.2 m mean on the same drive. Without GPS the position drifts quickly, almost entirely through the accelerometer-only speed: in simulated outages the median error is 27.9 m after 30 s and 216.2 m after 120 s ([GPS outages](#gps-outages-what-the-imu-does-on-its-own)).
 
 ![Dead-reckoned trajectory (blue) vs GPS UTM ground truth (red) on the 41-minute Boston drive](build/driving_data/trajectory_imu_vs_gps.png)
 
