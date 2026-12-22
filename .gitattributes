@@ -1,0 +1,4 @@
+# Map exports written by scripts/map_trajectory.py. Marked as generated so
+# GitHub excludes them from the language statistics (and collapses their diffs).
+build/**/*.html linguist-generated=true
+build/**/*.kml linguist-generated=true
