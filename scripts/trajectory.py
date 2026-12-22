@@ -16,7 +16,10 @@ Outputs:
 The initial-heading alignment compares the GPS and dead-reckoned path directions
 over the same FIRST_HEADING_SECONDS leading window of motion (vs the old 2-point
 GPS estimate against the initial yaw sample); this is more robust to GPS noise at
-low speed and to the car turning while it pulls away.
+low speed and to the car turning while it pulls away. Both sensors share one clock,
+zeroed at the first IMU sample; the dead-reckoned path is shifted to pass through
+the first GPS fix at that fix's time and is sampled at the GPS fix times for the
+comparison.
 """
 
 import argparse
@@ -80,11 +83,14 @@ def main():
     vel = pd.read_csv(out_dir / "velocity.csv")
     gps = pd.read_csv(out_dir / "gps.csv")
 
-    t_imu = vel["t"].to_numpy() - vel["t"].iloc[0]
+    # One clock for both sensors, zeroed at the first IMU sample (as in yaw.py and
+    # velocity.py). The first GPS fix arrives a fraction of a second after it.
+    t0 = vel["t"].iloc[0]
+    t_imu = vel["t"].to_numpy() - t0
     vel_fused = vel["vel_fused"].to_numpy()
     utm_e = gps["utm_easting"].to_numpy()
     utm_n = gps["utm_northing"].to_numpy()
-    t_gps = gps["t"].to_numpy() - gps["t"].iloc[0]
+    t_gps = gps["t"].to_numpy() - t0
 
     # Pick heading source from yaw.csv.
     # All sources, including the VN-100's raw onboard yaw_quat, are stored in the
@@ -110,8 +116,12 @@ def main():
     vn = -vel_fused * np.sin(yaw_heading)
     xe = integrate.cumulative_trapezoid(ve, t_imu, initial=0.0)
     xn = integrate.cumulative_trapezoid(vn, t_imu, initial=0.0)
+    # Shared spatial origin: the position at the first GPS fix. The car is already moving
+    # then, so shift the dead-reckoned path to pass through (0, 0) at that same time.
+    xe = xe - np.interp(t_gps[0], t_imu, xe)
+    xn = xn - np.interp(t_gps[0], t_imu, xn)
 
-    # GPS ground truth, zeroed at the start.
+    # GPS ground truth, zeroed at the first fix.
     gps_e = utm_e - utm_e[0]
     gps_n = utm_n - utm_n[0]
 
@@ -121,7 +131,10 @@ def main():
     # a lot from the direction travelled over the window, so NEW measures both paths alike.
     gps_heading_new, method = estimate_initial_gps_heading(utm_e, utm_n, t_gps,
                                                             FIRST_HEADING_SECONDS, MIN_SPEED_M_S)
-    imu_heading_new, _ = estimate_initial_gps_heading(xe, xn, t_imu,
+    # The dead-reckoned path is sampled at the GPS fix times, so both directions come
+    # from the same estimator applied to the same instants.
+    imu_heading_new, _ = estimate_initial_gps_heading(np.interp(t_gps, t_imu, xe),
+                                                      np.interp(t_gps, t_imu, xn), t_gps,
                                                       FIRST_HEADING_SECONDS, MIN_SPEED_M_S)
     gps_heading_old = float(np.arctan2(utm_n[1] - utm_n[0], utm_e[1] - utm_e[0]))
     # The GPS headings are math-convention angles (CCW from east), while the dead-reckoned

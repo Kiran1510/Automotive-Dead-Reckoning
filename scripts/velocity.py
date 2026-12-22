@@ -96,8 +96,10 @@ def main():
     with open(args.calibration) as f:
         cal = json.load(f)
 
+    # One clock for both sensors, zeroed at the first IMU sample (as in yaw.py), so the
+    # GPS speed is interpolated onto the IMU samples at the right times.
     t_imu = imu["t"].to_numpy() - imu["t"].iloc[0]
-    t_gps = gps["t"].to_numpy() - gps["t"].iloc[0]
+    t_gps = gps["t"].to_numpy() - imu["t"].iloc[0]
     acc_x = imu["acc_x"].to_numpy()
     lat = gps["latitude"].to_numpy()
     lon = gps["longitude"].to_numpy()
@@ -135,7 +137,8 @@ def main():
     print(f"VELOCITY stage on '{args.dataset}'  (gps-method: {args.gps_method})")
     print("=" * width)
     print(f"  IMU: {len(t_imu)} samples, {t_imu[-1]:.1f} s")
-    print(f"  GPS: {len(t_gps)} samples, {t_gps[-1]:.1f} s")
+    print(f"  GPS: {len(t_gps)} samples, {t_gps[-1] - t_gps[0]:.1f} s "
+          f"(first fix {t_gps[0]:.3f} s after the first IMU sample)")
     print()
     print("  acc_x bias:")
     print(f"    NEW (idle_car at-rest):   {acc_x_bias_new:+.4f} m/s^2")
