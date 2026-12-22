@@ -204,7 +204,7 @@ Every script except `inspect_bag.py` (which takes only an optional bag path) sup
 
 ![Trajectory IMU vs GPS](build/driving_data/trajectory_imu_vs_gps.png)
 
-The headline plot. Blue is the dead-reckoned path computed only from the IMU's integrated velocity and chosen yaw source; red is the GPS UTM ground truth. They should track each other closely; divergence reveals heading drift.
+The headline plot. Blue is the dead-reckoned path computed from the fused forward speed (`vel_fused`: GPS speed below 0.1 Hz plus integrated IMU acceleration above it) and the chosen yaw source; red is the GPS UTM ground truth. They should track each other closely; divergence reveals heading drift.
 
 With the default `--yaw-source kalman`, expect **260 m mean / 425 m max / 325 m final** error over the 41-minute drive.
 
@@ -345,7 +345,7 @@ The script is looking for the standard ROS2 bag layout. Check that each dataset 
 
 ### Pipeline emits a sensible value at every stage but the final trajectory plot is wildly off
 
-Check that you ran `scripts/calibration.py` first — it writes `config/calibration.json` which `yaw.py`, `velocity.py`, and `trajectory.py` all depend on. The committed `config/calibration.json` corresponds to the original recordings; if you swap in new bags, recalibrate.
+Check that you ran `scripts/calibration.py` first — it writes `config/calibration.json`, which `yaw.py`, `velocity.py`, and `dead_reckon.py` all read (`trajectory.py` uses their outputs). The committed `config/calibration.json` corresponds to the original recordings; if you swap in new bags, recalibrate.
 
 ### `bag_to_csv.py` fails with a typestore error
 
