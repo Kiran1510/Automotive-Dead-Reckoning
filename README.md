@@ -211,6 +211,7 @@ Every script except `inspect_bag.py` (which takes only an optional bag path) sup
 | `scripts/velocity.py <dataset>` | Fused forward velocity from GPS + IMU | `build/<dataset>/{imu,gps}.csv` + calibration JSON | `velocity.csv` + 2 PNGs + GPS-method comparison CSV |
 | `scripts/dead_reckon.py <dataset>` | ω·V vs ÿ_obs rigid-body sanity check | `build/<dataset>/{imu,velocity}.csv` + calibration JSON | `dead_reckoning_comparison.png` |
 | `scripts/trajectory.py <dataset>` | 2-D path integration in UTM frame with alignment to GPS | `build/<dataset>/{yaw,velocity,gps}.csv` | `trajectory.csv` + `trajectory_imu_vs_gps.png` |
+| `scripts/gps_outage.py <dataset>` | Simulated GPS outages: unaided speed / heading drift vs outage length | `build/<dataset>/{imu,gps,yaw,velocity}.csv` + calibration JSON | `gps_outage.png` + `gps_outage.csv` |
 | `scripts/verify_filter.py <dataset>` | Diagnostic: compares all yaw streams' std on a dataset; flags inconsistencies | `build/<dataset>/{yaw,gps}.csv` (re-runs `yaw.py` first unless `--skip-rerun`) | stdout |
 | `scripts/map_trajectory.py <dataset>` | Overlay GPS + IMU dead-reckoned trajectories on real-world map tiles | `build/<dataset>/{gps,trajectory}.csv` | `trajectory_on_map.{html,kml,png}` |
 
@@ -297,9 +298,33 @@ Don't read much into the `kalman`/`rts` ordering. The alignment rotation is esti
 
 ---
 
+## GPS outages: what the IMU does on its own
+
+The table above measures the GPS-aided pipeline. `scripts/gps_outage.py` simulates GPS outages to measure the unaided drift. At 94 starts where the car is moving (GPS speed > 3 m/s, from 120 s into the drive, at least 10 s apart), GPS is dropped for up to 120 s:
+
+- **speed** comes only from the accelerometer: the GPS speed over the last fix interval before the outage, then integrated bias-corrected forward acceleration;
+- **heading** comes only from a forward pass of the Kalman filter with GPS course removed after the outage start (gyro + magnetometer), with the magnetometer offset estimated from the fixes before the outage.
+
+Position error at the end of the outage against the GPS fix at that time, median / 95th percentile over the 94 outages (m):
+
+| speed + heading | 10 s | 30 s | 60 s | 120 s |
+|---|---|---|---|---|
+| IMU + IMU (a real outage) | 6.4 / 21.3 | 27.9 / 103.1 | 80.1 / 262.8 | 216.2 / 538.8 |
+| IMU + GPS-aided | 6.3 / 21.2 | 27.2 / 100.0 | 81.3 / 261.2 | 212.6 / 540.2 |
+| GPS-aided + IMU | 2.2 / 5.4 | 4.2 / 13.7 | 8.1 / 21.0 | 18.5 / 48.6 |
+| GPS-aided + GPS-aided (reference) | 1.9 / 4.2 | 3.1 / 7.1 | 4.6 / 10.7 | 7.4 / 15.5 |
+
+![Dead-reckoning error growth after a simulated GPS outage](build/driving_data/gps_outage.png)
+
+The accelerometer-only speed dominates the drift: putting GPS heading back changes almost nothing, while GPS speed with the IMU-only heading stays at 18.5 m median after 120 s (7.4 m with both aided). For scale, a constant forward-acceleration error of 0.03 m/s², which is gravity through 0.18° of pitch or road grade, integrates to ½·0.03·120² = 216 m in 120 s.
+
+Caveats: the windows overlap and all come from one drive, so the percentiles are not independent trials; the Kalman noise settings were chosen partly by looking at this drive's whole-trajectory error; the GPS-aided variants use the pipeline's own speed and heading, which are not causal (zero-phase filtering, whole-drive magnetometer offset); and GPS itself has metre-level error. The script takes about 2 minutes.
+
+---
+
 ## Continuous integration
 
-`.github/workflows/ci.yml` runs the pipeline from bag conversion through trajectory on every push and pull request against a committed 5-second fixture bag (`tests/fixtures/driving_tiny/`). It does not run `calibration.py`, `verify_filter.py` or `map_trajectory.py`. It:
+`.github/workflows/ci.yml` runs the pipeline from bag conversion through trajectory on every push and pull request against a committed 5-second fixture bag (`tests/fixtures/driving_tiny/`). It does not run `calibration.py`, `verify_filter.py`, `map_trajectory.py` or `gps_outage.py` (which needs more than the fixture's 5 s). It:
 
 1. Sets up Python 3.12 and installs `requirements.txt`
 2. Converts the fixture bag
@@ -336,6 +361,7 @@ A second job, `full-drive`, checks the headline number. It rebuilds the full 41-
 │   ├── velocity.py                    # GPS + IMU fused velocity
 │   ├── dead_reckon.py                 # ωẊ vs ÿ_obs consistency check
 │   ├── trajectory.py                  # final 2-D path + alignment to GPS
+│   ├── gps_outage.py                  # simulated GPS outages: unaided drift
 │   ├── verify_filter.py               # stationary-data filter regression check
 │   └── map_trajectory.py              # GPS + IMU trajectories on map tiles
 ├── tests/fixtures/                    # CI fixture bag + pinned calibration snapshot
