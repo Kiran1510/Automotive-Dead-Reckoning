@@ -34,7 +34,7 @@ No bags? The results table can be reproduced from the CSVs committed in `driving
 
 ## Prerequisites
 
-- **Python 3.10 or newer** (tested on 3.12 and 3.14)
+- **Python 3.10 or newer**. Tested on 3.10, 3.12, 3.13 and 3.14 with the current releases of the packages in `requirements.txt` (every script runs with no warnings and gives identical results); 3.10 is past its end of life, so prefer 3.12 or newer
 - ~230 MB of disk space for the venv (measured with Python 3.13 on macOS), ~70 MB for the raw bags (largest is `driving_data` at 64 MB), ~80 MB for the generated CSVs and plots (a full `driving_data` run writes 78 MiB, 70 MiB of it CSV; the other three recordings are much shorter)
 - **A working `python3 -m venv`** (some Linux distros ship without it — install `python3-venv` if `venv` fails)
 - **No ROS install required** — the bag converter uses [`rosbags`](https://pypi.org/project/rosbags/), which reads `.mcap` directly and registers the custom message types embedded in the bag itself
