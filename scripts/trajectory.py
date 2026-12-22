@@ -86,12 +86,12 @@ def main():
     t_gps = gps["t"].to_numpy() - gps["t"].iloc[0]
 
     # Pick heading source from yaw.csv.
-    # All sources except yaw_quat are stored in yaw_fused's convention; yaw_quat
-    # is the VN-100's raw onboard output and needs sign-flipping for parity.
+    # All sources, including the VN-100's raw onboard yaw_quat, are stored in the
+    # same CW-positive convention as yaw_fused, so none needs a sign flip.
     if args.yaw_source == "fused":
         yaw_heading = yaw["yaw_fused"].to_numpy()
     elif args.yaw_source == "quat":
-        yaw_heading = -yaw["yaw_quat"].to_numpy()
+        yaw_heading = yaw["yaw_quat"].to_numpy()
     elif args.yaw_source == "gps":
         yaw_heading = yaw["yaw_gps"].to_numpy()
     elif args.yaw_source == "kalman":

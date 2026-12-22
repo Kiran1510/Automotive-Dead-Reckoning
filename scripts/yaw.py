@@ -5,7 +5,7 @@ Streams (all stored in yaw.csv in the same CW-positive convention):
   yaw_mag_cal       calibrated magnetometer, atan2(-my, mx)
   yaw_gyro          integrated gyro_z with idle_car bias subtracted
   yaw_fused         complementary filter: LPF(mag) + HPF(gyro), 0.1 Hz cutoff
-  yaw_quat          VN-100 onboard quaternion (sign-flipped to match convention)
+  yaw_quat          VN-100 onboard quaternion (already CW-positive; stored as is)
   yaw_gps           GPS-constrained complementary filter (--yaw-source gps_constrained
                     in trajectory.py): LPF(GPS course) + HPF(gyro), 0.5 Hz cutoff,
                     where GPS speed > 3 m/s. Anchors heading to GPS observations
@@ -344,18 +344,16 @@ def main():
     print(f"    max|diff|: {rad_deg(np.max(np.abs(diff)))}")
     print(f"    RMS|diff|: {rad_deg(np.sqrt(np.mean(diff**2)))}")
     print()
-    # The VN-100's onboard quaternion uses the OPPOSITE sign convention to our
-    # magnetometer yaw (atan2(my, mx) decreases when the body turns CCW; the
-    # quaternion's z-Euler angle increases with CW NED yaw). The old pipeline
-    # had the same convention mismatch -- our yaw_quat values are bit-identical
-    # to the previously committed driving_data/imu_heading_data.csv.
-    yaw_quat_signed = -(yaw_quat - yaw_quat[0]) + new["yaw_mag"][0]
-    diff_signed = new["yaw_fused"] - yaw_quat_signed
-    print("  yaw_fused (NEW) vs onboard quaternion (sign-corrected for opposite convention):")
-    print(f"    max|diff|: {rad_deg(np.max(np.abs(diff_signed)))}")
-    print(f"    RMS|diff|: {rad_deg(np.sqrt(np.mean(diff_signed**2)))}")
+    # The VN-100's onboard quaternion z-Euler angle increases with CW NED yaw, the same
+    # convention as the gyro and magnetometer yaw above, so it is compared directly once
+    # its start is aligned. Our yaw_quat values are bit-identical to the previously
+    # committed driving_data/imu_heading_data.csv.
+    diff_quat = new["yaw_fused"] - yaw_quat_aligned
+    print("  yaw_fused (NEW) vs onboard quaternion (start-aligned, same CW-positive convention):")
+    print(f"    max|diff|: {rad_deg(np.max(np.abs(diff_quat)))}")
+    print(f"    RMS|diff|: {rad_deg(np.sqrt(np.mean(diff_quat**2)))}")
     print(f"    (raw quat goes from {yaw_quat[0]:+.2f} to {yaw_quat[-1]:+.2f} rad; mag yaw goes from "
-          f"{new['yaw_mag'][0]:+.2f} to {new['yaw_mag'][-1]:+.2f}; sign-flipping for comparison only)")
+          f"{new['yaw_mag'][0]:+.2f} to {new['yaw_mag'][-1]:+.2f})")
     print()
 
     # Post-drive yaw sources -- these track the actual heading better than yaw_fused
