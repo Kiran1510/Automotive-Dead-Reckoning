@@ -31,7 +31,8 @@ timestamps = timestamps - timestamps[0]
 # Getting fused velocity
 stationary_mask = timestamps < STATIONARY_WINDOW_S
 acc_x_bias = np.mean(acc_x[stationary_mask])
-acc_x_corrected = acc_x - acc_x_bias
+# The IMU's x axis points to the rear of the car, so forward acceleration is -acc_x
+acc_x_corrected = -(acc_x - acc_x_bias)
 
 vel_imu_raw = integrate.cumulative_trapezoid(acc_x_corrected, timestamps, initial=0)
 

@@ -346,7 +346,7 @@ A second job, `full-drive`, checks the headline number. It rebuilds the full 41-
 └── README.md
 ```
 
-The legacy `circle_data/` and `driving_data/` top-level directories contain the original lab CSVs/scripts; they're kept for reference but are not part of the new pipeline. The same fixes as in `scripts/` (magnetometer yaw sign, trajectory alignment, one clock for IMU and GPS) have been applied to the legacy scripts, so they no longer match `Lab5 Report.pdf` exactly. Everything new is under `scripts/` and `data/` / `build/`.
+The legacy `circle_data/` and `driving_data/` top-level directories contain the original lab CSVs/scripts; they're kept for reference but are not part of the new pipeline. The same fixes as in `scripts/` (magnetometer yaw sign, accelerometer sign, trajectory alignment, one clock for IMU and GPS) have been applied to the legacy scripts, so they no longer match `Lab5 Report.pdf` exactly. Everything new is under `scripts/` and `data/` / `build/`.
 
 ---
 

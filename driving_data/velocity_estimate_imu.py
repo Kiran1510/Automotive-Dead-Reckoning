@@ -22,7 +22,8 @@ timestamps = timestamps - timestamps[0]
 # Correcting bias from stationary period
 stationary_mask = timestamps < STATIONARY_WINDOW_S
 acc_x_bias = np.mean(acc_x[stationary_mask])
-acc_x_corrected = acc_x - acc_x_bias
+# The IMU's x axis points to the rear of the car, so forward acceleration is -acc_x
+acc_x_corrected = -(acc_x - acc_x_bias)
 
 print(f"acceleration bias: {acc_x_bias:.4f} m/s^2")
 
