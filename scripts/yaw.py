@@ -2,7 +2,7 @@
 
 Streams (all stored in yaw.csv in the same CW-positive convention):
 
-  yaw_mag_cal       calibrated magnetometer, atan2(my, mx)
+  yaw_mag_cal       calibrated magnetometer, atan2(-my, mx)
   yaw_gyro          integrated gyro_z with idle_car bias subtracted
   yaw_fused         complementary filter: LPF(mag) + HPF(gyro), 0.1 Hz cutoff
   yaw_quat          VN-100 onboard quaternion (sign-flipped to match convention)
@@ -61,7 +61,10 @@ def calibrate_mag(mx: np.ndarray, my: np.ndarray, hard_iron: np.ndarray, soft_ir
 
 
 def yaw_from_mag(mag_xy: np.ndarray) -> np.ndarray:
-    return np.unwrap(np.arctan2(mag_xy[:, 1], mag_xy[:, 0]))
+    # VN-100 body frame is x forward, y right, z down, so a CW (right) turn makes the
+    # horizontal field rotate CCW in the body frame. atan2(-my, mx) therefore increases
+    # with CW turns, matching the integrated gyro_z. atan2(my, mx) would turn the other way.
+    return np.unwrap(np.arctan2(-mag_xy[:, 1], mag_xy[:, 0]))
 
 
 def yaw_from_gyro(gyro_z: np.ndarray, t: np.ndarray, bias: float) -> np.ndarray:
@@ -283,7 +286,7 @@ def main():
     old = compute_yaw(t, mx, my, gz, OLD_HARD_IRON_OFFSET_TESLA, OLD_SOFT_IRON_MATRIX, gyro_bias_z_old, COMPLEMENTARY_CUTOFF_HZ)
 
     # Raw magnetometer yaw (no calibration), purely for the first plot
-    yaw_mag_raw = np.unwrap(np.arctan2(my, mx))
+    yaw_mag_raw = np.unwrap(np.arctan2(-my, mx))
 
     # Independent reference: onboard quaternion
     yaw_quat = yaw_from_quaternion(quat)
