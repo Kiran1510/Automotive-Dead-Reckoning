@@ -33,14 +33,17 @@ from scipy import integrate
 
 BUILD_DIR = Path("build")
 FIRST_HEADING_SECONDS = 30.0  # window over which to estimate GPS heading for alignment
-MIN_SPEED_M_S = 1.0           # ignore stationary samples when estimating GPS heading
+MIN_MOVED_M = 1.0             # ignore samples within this distance (m) of the window's start point
 
 
 def estimate_initial_gps_heading(utm_e: np.ndarray, utm_n: np.ndarray, t: np.ndarray,
-                                 window_s: float, min_speed: float) -> tuple[float, str]:
-    """Estimate initial GPS heading as a least-squares line fit over the leading window of motion.
+                                 window_s: float, min_dist: float) -> tuple[float, str]:
+    """Estimate the initial path heading over the leading window of motion.
 
-    Falls back to the original 2-point estimate if no moving samples in the window.
+    Heading of the distance-weighted centroid of the samples more than min_dist metres
+    from the window's start point.
+
+    Falls back to the original 2-point estimate if fewer than 3 samples qualify.
     Returns (heading_rad, method_name).
     """
     mask = (t - t[0]) <= window_s
@@ -48,7 +51,7 @@ def estimate_initial_gps_heading(utm_e: np.ndarray, utm_n: np.ndarray, t: np.nda
     n = utm_n[mask] - utm_n[0]
     # Reject samples too close to origin (car not yet moving)
     dist = np.sqrt(e ** 2 + n ** 2)
-    moving = dist > min_speed
+    moving = dist > min_dist
     if moving.sum() >= 3:
         # Line through origin: minimize sum( (n - tan(theta) * e)^2 ) -- use atan2 of mean direction.
         # More robust: weight by distance, take direction of weighted centroid.
@@ -131,12 +134,12 @@ def main():
     # initial yaw sample. A single yaw sample at t=0 is the parked heading, which can differ
     # a lot from the direction travelled over the window, so NEW measures both paths alike.
     gps_heading_new, method = estimate_initial_gps_heading(utm_e, utm_n, t_gps,
-                                                            FIRST_HEADING_SECONDS, MIN_SPEED_M_S)
+                                                            FIRST_HEADING_SECONDS, MIN_MOVED_M)
     # The dead-reckoned path is sampled at the GPS fix times, so both directions come
     # from the same estimator applied to the same instants.
     imu_heading_new, _ = estimate_initial_gps_heading(np.interp(t_gps, t_imu, xe),
                                                       np.interp(t_gps, t_imu, xn), t_gps,
-                                                      FIRST_HEADING_SECONDS, MIN_SPEED_M_S)
+                                                      FIRST_HEADING_SECONDS, MIN_MOVED_M)
     gps_heading_old = float(np.arctan2(utm_n[1] - utm_n[0], utm_e[1] - utm_e[0]))
     # The GPS headings are math-convention angles (CCW from east), while the dead-reckoned
     # path starts in direction -yaw[0] (see the projection above), so the OLD rotation that
