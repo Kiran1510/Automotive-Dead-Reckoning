@@ -8,9 +8,9 @@ comparison, and the chosen one feeds into the complementary filter.
   --gps-method haversine      Great-circle distance on lat/lon.
   --gps-method pythagorean    Equirectangular flat-Earth on lat/lon (cos·lat).
 
-On driving_data, max pairwise speed difference is ~0.024 m/s (a thousand
-times below GPS noise), so the choice is a matter of frame consistency and
-code simplicity rather than accuracy.
+On driving_data, max pairwise speed difference is ~0.024 m/s (below the GPS
+speed noise), so the choice is a matter of frame consistency and code
+simplicity rather than accuracy.
 
 Outputs:
   build/<dataset>/velocity.csv             — t, vel_imu_raw, vel_gps_*, vel_fused
