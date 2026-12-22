@@ -1,7 +1,7 @@
 """Verify a dataset's yaw filters against expected behavior.
 
-Runs scripts/yaw.py (and scripts/velocity.py if --motion) on a dataset and
-reports the std (centered) of every yaw stream. The interpretation depends
+Runs scripts/yaw.py on a dataset (unless --skip-rerun) and reports the std
+(centered) of every yaw stream. The interpretation depends
 on the dataset:
 
   STATIONARY datasets (idle_car, engine_on): true yaw is constant, so each
@@ -44,9 +44,9 @@ def main():
         if not (out_dir / "imu.csv").exists():
             print(f"converting bag for {args.dataset}...")
             subprocess.run([sys.executable, "scripts/bag_to_csv.py",
-                            f"data/{args.dataset}"], check=True)
+                            f"data/{args.dataset}", "--out", str(out_dir)], check=True)
         print(f"running yaw on {args.dataset}...")
-        subprocess.run([sys.executable, "scripts/yaw.py", args.dataset],
+        subprocess.run([sys.executable, "scripts/yaw.py", args.dataset, "--build", str(args.build)],
                         check=True, capture_output=True)
 
     y = pd.read_csv(yaw_csv)

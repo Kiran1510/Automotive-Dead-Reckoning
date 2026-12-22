@@ -1,0 +1,511 @@
+% EECE 5554 Lab 5 report, revised December 2026.
+% Build from the repository root:
+%   cd report && tectonic lab5_report.tex && mv lab5_report.pdf "../Lab5 Report.pdf"
+% Figures are read from ../build/ (the plots committed by the pipeline).
+% Every number below comes from running the scripts in this repository on the
+% inputs rebuilt by scripts/legacy_csv_to_build.py, or from config/calibration.json.
+
+\documentclass[11pt]{article}
+\usepackage[letterpaper,margin=1in]{geometry}
+\usepackage{amsmath}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{float}
+\usepackage[font=small,labelfont=bf]{caption}
+\usepackage{enumitem}
+\usepackage{xcolor}
+\usepackage[hidelinks]{hyperref}
+\usepackage{listings}
+
+\graphicspath{{../build/}}
+\setlist{itemsep=2pt,topsep=4pt}
+\lstset{basicstyle=\ttfamily\small,keywordstyle=\ttfamily,columns=fullflexible,breaklines=true,frame=single,
+        framesep=4pt,xleftmargin=6pt,xrightmargin=6pt}
+\newcommand{\code}[1]{\texttt{#1}}
+
+\begin{document}
+
+% ---------------------------------------------------------------- title page
+\begin{titlepage}
+\centering
+\vspace*{2.5cm}
+{\LARGE\bfseries EECE 5554 Lab 5\par}
+\vspace{0.4cm}
+{\Large IMU and GPS Sensor Fusion (Dead Reckoning) for Vehicle Navigation\par}
+\vspace{1.2cm}
+{\large Kiran Sairam Bethi Balagangadaran\par}
+\vspace{0.3cm}
+{\normalsize Northeastern University\par}
+\vspace{1.5cm}
+\begin{minipage}{0.82\textwidth}
+\centering
+Revised December 2026. This version replaces the original November 2025 submission,
+which is in the repository history, and describes the rewritten pipeline.
+\end{minipage}
+\vspace{1.2cm}
+
+\begin{minipage}{0.82\textwidth}
+\small
+\textbf{Summary.} A VectorNav VN-100 IMU (40\,Hz) and a GPS receiver (1\,Hz) were recorded
+during a 41-minute, 6.9\,km drive through Boston. The pipeline calibrates the magnetometer
+with a direct ellipse fit, takes sensor biases from a parked recording, estimates heading with
+a Kalman filter that uses GPS course as a measurement, fuses GPS and IMU speed, and integrates
+a 2-D path. With the default Kalman heading the dead-reckoned path stays within 39.1\,m mean
+and 75.3\,m maximum of GPS. Both the speed and that heading are GPS-aided, so this is not free
+inertial navigation: in simulated GPS outages the position error grows to a median of 27.9\,m
+after 30\,s and 216.2\,m after 120\,s, almost entirely through the accelerometer-only speed.
+\end{minipage}
+
+\vfill
+{\small AI coding tools were used in the rewrite of the code and in revising this report.\par}
+\vspace{0.5cm}
+{\small Code, data and this report's source: \url{https://github.com/Kiran1510/Automotive-Dead-Reckoning}\par}
+\end{titlepage}
+\setcounter{page}{2}
+
+% ---------------------------------------------------------------- 1
+\section{Introduction}
+
+Dead reckoning estimates position by integrating speed along a heading. The sensors in this lab
+have complementary weaknesses: the magnetometer and GPS give absolute measurements that do not
+drift but are noisy or slow, while the gyroscope and accelerometer are smooth and fast but
+accumulate error when integrated. The data were shared by Prof.\ Kris Dorsey: loops around the
+Ruggles Circle for magnetometer calibration, two short parked recordings, and a longer drive
+through Boston streets.
+
+The November 2025 submission implemented the lab with per-figure scripts. The code has since
+been rewritten as a pipeline under \code{scripts/}, and the revision found several errors in the
+original analysis. The main changes are:
+\begin{itemize}
+  \item a ROS\,2 bag converter and one calibration file (\code{config/calibration.json}) that every
+        stage reads, instead of constants copied between scripts;
+  \item a direct least-squares ellipse fit for the magnetometer, and biases from a parked
+        recording instead of the drive itself;
+  \item a Kalman filter on heading and gyro bias that uses GPS course as a measurement;
+  \item sign and timing fixes: the magnetometer heading now turns the same way as the gyro;
+        the VN-100 faces the rear of the car, so forward acceleration is $-a_x$ (the original
+        report noted this but never applied it); and IMU and GPS share one clock;
+  \item an alignment that compares path directions over the first 30\,s of motion instead of
+        two GPS fixes against one heading sample;
+  \item an experiment that removes GPS for up to 120\,s to measure unaided drift.
+\end{itemize}
+The lab instructions are in~\cite{lab5}. Section~\ref{sec:repro} lists the commands that regenerate every number and figure here.
+
+% ---------------------------------------------------------------- 2
+\section{Sensors and data}
+
+The VN-100 reports orientation (its own quaternion), angular rate, acceleration and magnetic
+field at 40\,Hz. The GPS receiver reports latitude, longitude and UTM easting/northing at 1\,Hz.
+Table~\ref{tab:data} lists the four recordings.
+
+\begin{table}[!htb]
+\centering
+\small
+\begin{tabular}{@{}llll@{}}
+\toprule
+Recording & Length & Vehicle & Used for \\
+\midrule
+\code{circle\_data} & 63\,s & loops around a traffic circle & magnetometer hard/soft-iron fit \\
+\code{idle\_car} & 17.4\,s (696 samples) & parked, engine off & gyro bias, accelerometer at rest \\
+\code{engine\_on} & 36.7\,s (1468 samples) & parked, engine on & noise floors with vibration \\
+\code{driving\_data} & 2454.9\,s (98\,202 samples) & 6.91\,km city drive & everything else \\
+\bottomrule
+\end{tabular}
+\caption{Recordings. The drive has 2455 GPS fixes; mean GPS speed 2.8\,m/s, maximum 13.7\,m/s.
+Its GPS track ends 12.9\,m from where it starts.}
+\label{tab:data}
+\end{table}
+
+\paragraph{Frames and sign convention.} The VN-100's own axes are $x$ forward, $y$ right, $z$ down,
+but the sensor is mounted facing the rear of the car: its $x$ axis points backwards and $y$ to the
+left, with $z$ still down. The data show this directly. At rest the accelerometer reads
+$-9.63$\,m/s$^2$ on $z$ (standard specific force with $z$ down). The high-passed speed from
+integrating $-a_x$ correlates $+0.63$ with the high-frequency part of the GPS speed (it is $-0.63$
+with $+a_x$), and the lateral-acceleration check of Section~\ref{sec:velocity} only agrees with
+$-a_y$. A rotation of $180^\circ$ about $z$ leaves the yaw rate unchanged and adds a constant
+$180^\circ$ to the magnetometer heading, which the magnetometer offset of
+Section~\ref{sec:kalman} absorbs.
+
+All heading streams are \emph{clockwise-positive}, the sense of the gyro's $\omega_z$ about the
+down axis: heading increases in a right turn. GPS course is put in the same convention, measured
+from grid east:
+\begin{equation}
+  \psi_{\mathrm{GPS}} = -\operatorname{atan2}(\Delta n, \Delta e),
+\end{equation}
+from consecutive UTM fixes, and only where the GPS speed exceeds 3\,m/s.
+Both sensors share one clock, zeroed at the first IMU sample; on the drive the first GPS fix
+arrives 0.535\,s later. (Before the revision the two clocks were zeroed separately, which shifted
+GPS speed by that amount relative to the IMU.)
+
+\paragraph{Data in the repository.} The \code{.mcap} bags are not committed. The original lab's CSV
+export of the drive is, and \code{scripts/legacy\_csv\_to\_build.py} rebuilds the pipeline's
+inputs from it. All driving results in this report come from those inputs.
+\code{calibration.py} needs the parked recordings, which are not committed, so the analysis reads
+the committed \code{config/calibration.json} (its output on the original bags).
+
+% ---------------------------------------------------------------- 3
+\section{Magnetometer calibration}
+
+The car's own fields shift the horizontal magnetic field measurement (hard iron) and its steel
+distorts it (soft iron), so loops through every heading trace an offset, tilted ellipse rather
+than a circle centred at the origin. \code{calibration.py} fits a conic to the
+\code{circle\_data} points with the Fitzgibbon--Pilu--Fisher direct least-squares method, which
+is constrained to return an ellipse~\cite{fpf}. The ellipse centre is the hard-iron offset $h$, and
+the soft-iron matrix $S$ rotates the ellipse onto its axes, scales both semi-axes to their mean, and
+rotates back:
+\begin{equation}
+  m_{\mathrm{cal}} = S\,(m_{\mathrm{raw}} - h).
+\end{equation}
+
+\begin{figure}[!htb]
+\centering
+\includegraphics[width=0.56\textwidth]{circle_data/magnetometer_calibration.png}
+\caption{Magnetometer field during the calibration loops: raw (red) and corrected (blue), with the
+target circle (green).}
+\label{fig:mag}
+\end{figure}
+
+The fit gives $h = (193.8,\ 125.5)$\,mG, semi-axes 218.1 and 220.6\,mG at $43.7^\circ$, and a
+target radius of 219.4\,mG. After correction the radius has a standard deviation of 8.87\,mG
+(4.0\% of the radius), 5.5\% lower than with the original constants (midpoint of min/max for $h$,
+then a centred ellipse fit), evaluated on the same points.
+
+% ---------------------------------------------------------------- 4
+\section{Bias estimation}
+
+Biases come from \code{idle\_car}, the parked recording with the engine off. The gyro bias is the
+mean rate there, $b_z = -1.96\times10^{-5}$\,rad/s about $z$. The accelerometer reads
+$(0.650,\ -0.339,\ -9.629)$\,m/s$^2$ at rest; subtracting this at-rest reading removes both the
+sensor bias and the gravity component from the mount tilt ($4.35^\circ$ in total) for a level car.
+The tilt seen in the three parked windows (\code{idle\_car}, \code{engine\_on} and the first 10\,s
+of the drive) agrees to $1.1^\circ$ in pitch and $2.9^\circ$ in roll, consistent with a fixed mount
+and parking spots of different camber.
+
+The original scripts took the gyro bias as the mean over the whole drive, which includes every
+real turn, and the accelerometer bias from the first 10\,s of the drive, assumed to be parked. That
+window is not stationary: its gyro standard deviation is 23 to 225 times the \code{idle\_car} value,
+depending on the axis. With the engine on, the parked gyro-$z$ noise is $2.7\times10^{-3}$\,rad/s,
+3.5 times the engine-off value.
+
+% ---------------------------------------------------------------- 5
+\section{Heading estimation}
+\label{sec:heading}
+
+\code{yaw.py} computes seven heading streams (Table~\ref{tab:streams}). The calibrated
+magnetometer heading is
+\begin{equation}
+  \psi_{\mathrm{mag}} = \operatorname{atan2}(-m_y,\ m_x).
+\end{equation}
+With $z$ down, a right turn rotates the horizontal field counter-clockwise in the sensor frame, so
+this heading increases in a right turn like the integrated gyro. The original report used
+$\operatorname{atan2}(m_y, m_x)$, which turns the other way, so its fused heading combined two
+signals with opposite senses.
+
+\begin{table}[!htb]
+\centering
+\small
+\begin{tabular}{@{}ll@{}}
+\toprule
+Stream & Definition \\
+\midrule
+\code{yaw\_mag\_cal} & $\operatorname{atan2}(-m_y, m_x)$ on the calibrated field, unwrapped \\
+\code{yaw\_gyro} & $\psi_{\mathrm{mag}}(0) + \int (\omega_z - b_z)\,dt$ \\
+\code{yaw\_fused} & complementary: $\mathrm{LPF}[\psi_{\mathrm{mag}}] + \mathrm{HPF}[\psi_{\mathrm{gyro}}]$, 0.1\,Hz (legacy method) \\
+\code{yaw\_quat} & yaw of the VN-100's onboard quaternion \\
+\code{yaw\_gps} & complementary: $\mathrm{LPF}[\psi_{\mathrm{GPS}}] + \mathrm{HPF}[\psi_{\mathrm{gyro}}]$, 0.5\,Hz \\
+\code{yaw\_kalman} & forward Kalman filter, magnetometer + GPS course (default) \\
+\code{yaw\_rts} & the same filter followed by a Rauch--Tung--Striebel smoother \\
+\bottomrule
+\end{tabular}
+\caption{Heading streams. The filters are second-order Butterworth, applied forwards and
+backwards (zero phase).}
+\label{tab:streams}
+\end{table}
+
+\subsection{Kalman filter}
+\label{sec:kalman}
+
+The state is heading and gyro bias, $x = [\psi,\ b]^\top$, propagated at every IMU sample:
+\begin{equation}
+  \psi_{k+1} = \psi_k + (\omega_{z,k} - b_k)\,\Delta t + w_\psi, \qquad
+  b_{k+1} = b_k + w_b,
+\end{equation}
+with $\sigma_{w_\psi} = 0.01\,\Delta t$ and $\sigma_{w_b} = 10^{-5}\sqrt{\Delta t}$. Two scalar
+measurements of $\psi$ update it: the magnetometer heading at every sample
+($\sigma = 0.30$\,rad), and GPS course at IMU samples within 0.5\,s of a fix with a valid course
+($\sigma = 0.05$\,rad). The bias starts at the \code{idle\_car} value. The large magnetometer
+$\sigma$ reflects how much the field varies along a city drive.
+
+The magnetometer measures heading from magnetic north through the sensor mount, while GPS course is
+measured from grid east, so the two differ by a roughly constant offset: the angle between the
+reference directions, the local magnetic declination, the $180^\circ$ from the rear-facing mount, and
+any mounting misalignment. \code{yaw.py} estimates it as the circular mean of
+$\psi_{\mathrm{GPS}} - \psi_{\mathrm{mag}}$ over the fixes with a valid course,
+$\delta = 74.79^\circ$, and adds it to the magnetometer measurement so both measurements observe the
+same heading. The offset is not exactly constant: estimated from the fixes before each outage start
+in Section~\ref{sec:outage}, it ranges from $74.8^\circ$ to $79.9^\circ$. The RTS smoother~\cite{rts}
+runs the standard backward pass over the stored filter estimates; it uses future data, so it is an
+offline estimate.
+
+\begin{figure}[!htb]
+\centering
+\includegraphics[width=0.92\textwidth]{driving_data/yaw_all_sources.png}
+\caption{Five heading streams over the drive. The Kalman and RTS streams follow GPS course; the fused
+heading follows the same turns but is referenced to magnetic north (the offset $\delta$). The
+quaternion stream is start-aligned for display.}
+\label{fig:yaw}
+\end{figure}
+
+% ---------------------------------------------------------------- 6
+\section{Velocity fusion}
+\label{sec:velocity}
+
+GPS speed is the distance between consecutive UTM fixes divided by their time difference. Haversine
+and flat-Earth latitude/longitude distances give speeds within 0.024\,m/s of it, and 6.905\,km in
+total against 6.910\,km from UTM, so the choice does not matter here; UTM matches the trajectory
+frame. The IMU
+speed integrates the bias-corrected forward acceleration,
+\begin{equation}
+  v_{\mathrm{IMU}}(t) = \int_0^t -\bigl(a_x - a_{x,\mathrm{rest}}\bigr)\,d\tau ,
+\end{equation}
+which drifts to $-207$\,m/s over the drive because small acceleration errors integrate. A
+complementary filter keeps the GPS speed below 0.10\,Hz and the IMU speed above it:
+\begin{equation}
+  v_{\mathrm{fused}} = \max\!\bigl(0,\ \mathrm{LPF}_{0.1}[v_{\mathrm{GPS}}] + \mathrm{HPF}_{0.1}[v_{\mathrm{IMU}}]\bigr),
+\end{equation}
+with zero-phase second-order Butterworth filters. \code{velocity.py} prints the correlation of the
+high-passed IMU speed with the GPS speed minus its low-pass as a sign check: $+0.63$ on the drive.
+
+\begin{figure}[!htb]
+\centering
+\includegraphics[width=0.88\textwidth]{driving_data/velocity_three_panel.png}
+\caption{Top: raw IMU speed (drifting) and GPS speed. Middle: IMU speed after the 0.10\,Hz high-pass.
+Bottom: fused speed (green) and GPS speed (red).}
+\label{fig:vel}
+\end{figure}
+
+\paragraph{Consistency check.} For planar motion without slip, the acceleration towards the car's
+right is $\omega_z v$. \code{dead\_reckon.py} compares $\omega_z v_{\mathrm{fused}}$ with the
+1\,Hz low-passed, bias-corrected $-a_y$ (Figure~\ref{fig:dr}). The residual has standard deviation
+0.268\,m/s$^2$ and mean $+0.255$\,m/s$^2$, and the two curves correlate $+0.75$. With $+a_y$, as before
+the revision, they are mirror images: computed from the same outputs with the sign flipped, the
+correlation is $-0.75$ and the residual standard deviation 0.681\,m/s$^2$. The nonzero mean is consistent with road camber
+differing from the \code{idle\_car} parking spot.
+
+\begin{figure}[!htb]
+\centering
+\includegraphics[width=0.92\textwidth]{driving_data/dead_reckoning_comparison.png}
+\caption{Modelled lateral acceleration $\omega_z v$ (blue) and measured $-a_y$ (red).}
+\label{fig:dr}
+\end{figure}
+
+% ---------------------------------------------------------------- 7
+\section{Trajectory and alignment}
+\label{sec:trajectory}
+
+\code{trajectory.py} projects the fused speed onto the chosen heading and integrates with the
+trapezoidal rule. Because the heading is clockwise-positive, the north component carries a minus
+sign:
+\begin{equation}
+  \dot x_e = v_{\mathrm{fused}}\cos\psi, \qquad \dot x_n = -\,v_{\mathrm{fused}}\sin\psi .
+\end{equation}
+The path is shifted to pass through the first GPS fix at that fix's time (the car is already moving
+then), and rotated about it by one angle so that its initial direction of travel matches GPS. Both
+directions are measured the same way: the heading of the distance-weighted centroid of the points
+more than 1\,m from the start, over the first 30\,s, with the dead-reckoned path sampled at the GPS
+fix times (29 fixes). The original method compared the direction between the first two GPS fixes
+with the single heading sample at $t = 0$, when the car is still pulling away; for the Kalman heading
+it gives 427.8\,m mean error instead of 39.1\,m. The error at each GPS fix is the distance between the
+aligned path and the fix, $e_k = \lVert R(\theta)\,p_{\mathrm{DR}}(t_k) - p_{\mathrm{GPS}}(t_k)\rVert$.
+
+% ---------------------------------------------------------------- 8
+\section{Results}
+
+Table~\ref{tab:results} gives the error for every heading source on the full drive.
+
+\begin{table}[!htb]
+\centering
+\small
+\begin{tabular}{@{}lrrrrr@{}}
+\toprule
+\code{--yaw-source} & mean (m) & median (m) & max (m) & final (m) & rotation \\
+\midrule
+\code{kalman} (default) & \textbf{39.1} & 40.7 & \textbf{75.3} & 46.4 & $-1.14^\circ$ \\
+\code{fused} & 108.2 & 101.0 & 240.6 & 240.4 & $-76.65^\circ$ \\
+\code{quat} & 556.3 & 587.1 & 1289.0 & 1279.0 & $-75.36^\circ$ \\
+\code{gps} & 191.8 & 200.8 & 358.6 & \textbf{31.4} & $-9.40^\circ$ \\
+\code{rts} & 44.1 & \textbf{38.3} & 84.2 & 41.7 & $-1.80^\circ$ \\
+\bottomrule
+\end{tabular}
+\caption{Dead-reckoned position error against GPS at the 2455 fixes, and the alignment rotation
+applied. The final error says little on its own: the route is a loop whose GPS track ends 12.9\,m
+from its start.}
+\label{tab:results}
+\end{table}
+
+\begin{figure}[!htb]
+\centering
+\includegraphics[width=0.86\textwidth]{driving_data/trajectory_imu_vs_gps.png}
+\caption{Dead-reckoned path with the Kalman heading (blue) and GPS (red), in metres from the first
+fix.}
+\label{fig:traj}
+\end{figure}
+
+The Kalman and RTS streams are anchored to GPS course, so they need almost no alignment rotation
+($-1.14^\circ$ and $-1.80^\circ$). The fused and quaternion streams are referenced to magnetic north,
+and the alignment absorbs the offset ($-76.65^\circ$ and $-75.36^\circ$); what remains is the part of
+the offset that varies along the drive. The quaternion heading is the VN-100's own estimate. It is
+also referenced to magnetic north (its rotation is close to the fused stream's) and has the largest
+error; whether the sensor's internal magnetometer calibration was set up for this car is not
+recorded. The GPS-course complementary stream follows GPS course while moving, but its
+initial direction over the first 30\,s comes out $9.40^\circ$ off, and that rotation dominates its
+error.
+
+\paragraph{Sensitivity to the alignment.} The rotation is estimated from 30\,s of data and applied to
+the whole 41-minute path, so the mean error is sensitive to it. \code{trajectory.py} prints the error
+with the path rotated by a further $\pm1^\circ$: for \code{kalman} the mean becomes 51.6\,m ($-1^\circ$)
+or 33.8\,m ($+1^\circ$), for \code{rts} 59.7\,m or 31.8\,m. Small changes to the speed or heading
+move the estimated rotation by a fraction of a degree, so the ordering of \code{kalman} and
+\code{rts} (39.1 vs 44.1\,m mean) is within this sensitivity.
+
+\begin{figure}[!htb]
+\centering
+\includegraphics[width=0.66\textwidth]{driving_data/trajectory_on_map.png}
+\caption{The same two paths on OpenStreetMap tiles (the Longwood, Fenway and Northeastern area). Map data
+\copyright\ OpenStreetMap contributors.}
+\label{fig:map}
+\end{figure}
+
+% ---------------------------------------------------------------- 9
+\section{GPS-outage experiment}
+\label{sec:outage}
+
+The results above measure the GPS-aided pipeline: the speed takes GPS below 0.1\,Hz and the Kalman
+heading takes GPS course as a measurement. \code{gps\_outage.py} measures what the IMU does alone. It
+picks 94 outage starts where the car is moving (GPS speed above 3\,m/s, from 120\,s into the drive, at
+least 10\,s apart), keeps everything GPS-aided up to the start, and then:
+\begin{itemize}
+  \item \textbf{speed} starts from the GPS speed over the last fix interval (the speed at that
+        interval's midpoint for constant acceleration) and follows the integrated forward
+        acceleration $-(a_x - a_{x,\mathrm{rest}})$, clamped at zero. No GPS data from inside the
+        window are used; the zero-phase $v_{\mathrm{fused}}$ would use them;
+  \item \textbf{heading} comes from a forward pass of the same Kalman filter with every GPS-course
+        measurement after the start removed (gyro and magnetometer only), with the magnetometer
+        offset estimated from the fixes before the start;
+  \item \textbf{position} starts at the GPS fix at the outage start and is compared with each later
+        GPS fix, so the error at the start is zero.
+\end{itemize}
+Two mixed variants put GPS-aided speed or heading back, and a reference keeps both aided.
+
+\begin{table}[!htb]
+\centering
+\small
+\begin{tabular}{@{}lrrrr@{}}
+\toprule
+speed + heading & 10\,s & 30\,s & 60\,s & 120\,s \\
+\midrule
+IMU + IMU (real outage) & 6.4 / 21.3 & 27.9 / 103.1 & 80.1 / 262.8 & 216.2 / 538.8 \\
+IMU + GPS-aided & 6.3 / 21.2 & 27.2 / 100.0 & 81.3 / 261.2 & 212.6 / 540.2 \\
+GPS-aided + IMU & 2.2 / 5.4 & 4.2 / 13.7 & 8.1 / 21.0 & 18.5 / 48.6 \\
+GPS-aided + GPS-aided (reference) & 1.9 / 4.2 & 3.1 / 7.1 & 4.6 / 10.7 & 7.4 / 15.5 \\
+\bottomrule
+\end{tabular}
+\caption{Position error at the end of the outage, median / 95th percentile over the 94 outages (m).}
+\label{tab:outage}
+\end{table}
+
+\begin{figure}[!htb]
+\centering
+\includegraphics[width=\textwidth]{driving_data/gps_outage.png}
+\caption{Error growth after GPS is lost: median (left) and 95th percentile (right) over the 94
+outages, for the four combinations of IMU-only and GPS-aided speed and heading.}
+\label{fig:outage}
+\end{figure}
+
+The accelerometer-only speed causes nearly all of the drift: putting GPS heading back changes almost
+nothing, while GPS speed with the IMU-only heading stays at 18.5\,m median after 120\,s, against 7.4\,m
+with both aided. The gyro and magnetometer hold heading well over two minutes; the accelerometer
+cannot hold speed.
+
+% ---------------------------------------------------------------- 10
+\section{Discussion: what drives the error}
+
+\paragraph{With GPS.} Both inputs of the headline result are GPS-aided: $v_{\mathrm{fused}}$ follows
+GPS speed below 0.1\,Hz, and the Kalman heading is pulled towards GPS course whenever the car moves
+faster than 3\,m/s. The 39.1\,m mean error is therefore a property of this aided pipeline and of the
+alignment, not of the inertial sensors alone. Within it, the alignment rotation matters most: a
+$1^\circ$ change moves the mean of the Kalman or RTS path by 5 to 16\,m. Heading streams referenced to magnetic north do worse
+because the magnetometer offset varies by several degrees along the drive (the pre-outage estimates
+span $5.1^\circ$) and city streets distort the field locally; anchoring heading to GPS course removes
+most of that.
+
+\paragraph{Without GPS.} The outage experiment shows the unaided behaviour, and it is dominated by the
+accelerometer. Integrating acceleration once for speed and again for position turns any constant
+error into a quadratic position error: a constant forward-acceleration error of 0.03\,m/s$^2$, which
+is gravity through $0.18^\circ$ of pitch or road grade, integrates to
+$\tfrac12 \cdot 0.03 \cdot 120^2 = 216$\,m in 120\,s. The pipeline removes only the at-rest reading
+of a level car; it does not estimate pitch while driving, so hills, braking pitch and suspension
+movement all leak gravity into $a_x$. Heading is the smaller problem: the gyro is integrated only once
+and the magnetometer bounds its drift.
+
+The original report estimated that dead reckoning would stay within about 2\,m for 5 to 10 minutes
+without GPS. That estimate came from comparing the aided path with GPS by eye; the outage experiment
+does not support it, since the median error is already 6.4\,m after 10\,s.
+
+\paragraph{What would help.} Wheel speed (from the car's CAN bus) instead of integrated acceleration
+would remove the dominant error source. Short of that, the at-rest moments in city driving could be
+used as zero-velocity updates, and a pitch estimate from the accelerometer and GPS altitude could
+remove some of the gravity leakage.
+
+% ---------------------------------------------------------------- 11
+\section{Limitations}
+
+\begin{itemize}
+  \item One drive. All numbers come from a single 41-minute route; the outage windows overlap and
+        are not independent trials.
+  \item GPS is both input and reference. It aids the speed and heading, sets the alignment, and serves
+        as ground truth, with its own metre-level error (HDOP median 0.95 on this drive).
+  \item The Kalman noise settings were chosen partly by looking at this drive's whole-trajectory
+        error, and the pipeline's magnetometer offset is estimated over the whole drive.
+  \item The heading filters, the smoother and the speed filter are zero-phase or backward passes, so
+        the pipeline is an offline estimate, not a real-time one.
+  \item The model is planar: no pitch or roll compensation of the accelerometer, no lever arm between
+        the IMU and the car's rotation centre, no tyre slip.
+  \item \code{calibration.py} cannot be re-run from the repository, because the parked recordings are
+        not committed; the analysis uses the committed calibration file.
+\end{itemize}
+
+% ---------------------------------------------------------------- 12
+\section{How to reproduce}
+\label{sec:repro}
+
+\noindent\begin{minipage}{\linewidth}
+From a clone of the repository, with Python 3.10 or newer:
+\begin{lstlisting}[language=bash]
+python3 -m venv .venv && .venv/bin/pip install -r requirements.txt
+.venv/bin/python scripts/legacy_csv_to_build.py      # build/driving_data/{imu,gps}.csv
+.venv/bin/python scripts/yaw.py driving_data
+.venv/bin/python scripts/velocity.py driving_data
+.venv/bin/python scripts/dead_reckon.py driving_data
+for s in fused quat gps rts kalman; do
+  .venv/bin/python scripts/trajectory.py driving_data --yaw-source "$s"
+done
+.venv/bin/python scripts/map_trajectory.py driving_data   # downloads map tiles
+.venv/bin/python scripts/gps_outage.py driving_data       # about 2 minutes
+cd report && tectonic lab5_report.tex && mv lab5_report.pdf "../Lab5 Report.pdf"
+\end{lstlisting}
+\end{minipage}
+
+Each script prints the numbers used here. A CI job re-runs the full drive on every push and checks the
+README's headline error against the code's output.
+
+% ---------------------------------------------------------------- references
+\begin{thebibliography}{9}
+\bibitem{lab5} EECE 5554 Lab 5 instructions. \url{https://github.com/ECE-RSN/lab5/tree/main}
+\bibitem{fpf} A. Fitzgibbon, M. Pilu, R. B. Fisher, ``Direct least square fitting of ellipses,''
+  \emph{IEEE Trans.\ Pattern Analysis and Machine Intelligence}, 21(5):476--480, 1999.
+\bibitem{rts} H. E. Rauch, F. Tung, C. T. Striebel, ``Maximum likelihood estimates of linear dynamic
+  systems,'' \emph{AIAA Journal}, 3(8):1445--1450, 1965.
+\end{thebibliography}
+
+\end{document}

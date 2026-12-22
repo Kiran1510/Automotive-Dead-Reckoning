@@ -22,7 +22,8 @@ timestamps = timestamps - timestamps[0]
 # Correcting bias from stationary period
 stationary_mask = timestamps < STATIONARY_WINDOW_S
 acc_x_bias = np.mean(acc_x[stationary_mask])
-acc_x_corrected = acc_x - acc_x_bias
+# The IMU's x axis points to the rear of the car, so forward acceleration is -acc_x
+acc_x_corrected = -(acc_x - acc_x_bias)
 
 print(f"acceleration bias: {acc_x_bias:.4f} m/s^2")
 
@@ -35,7 +36,8 @@ gps_df = pd.read_csv(INPUT_GPS_CSV)
 lat = np.radians(gps_df['latitude'].values)
 lon = np.radians(gps_df['longitude'].values)
 gps_time = gps_df['t'].values
-gps_time = gps_time - gps_time[0]
+# Same clock origin as the IMU (its first sample); the first GPS fix arrives about 0.5 s later
+gps_time = gps_time - df['t'].values[0]
 
 # Using the Haversine formula to calculate distance between GPS points, and thus, velocity
 vel_gps = np.zeros(len(lat))

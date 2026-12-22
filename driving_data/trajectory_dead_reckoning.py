@@ -31,7 +31,8 @@ timestamps = timestamps - timestamps[0]
 # Getting fused velocity
 stationary_mask = timestamps < STATIONARY_WINDOW_S
 acc_x_bias = np.mean(acc_x[stationary_mask])
-acc_x_corrected = acc_x - acc_x_bias
+# The IMU's x axis points to the rear of the car, so forward acceleration is -acc_x
+acc_x_corrected = -(acc_x - acc_x_bias)
 
 vel_imu_raw = integrate.cumulative_trapezoid(acc_x_corrected, timestamps, initial=0)
 
@@ -41,7 +42,8 @@ gps_df = pd.read_csv(INPUT_GPS_CSV)
 lat = np.radians(gps_df['latitude'].values)
 lon = np.radians(gps_df['longitude'].values)
 gps_time = gps_df['t'].values
-gps_time = gps_time - gps_time[0]
+# Same clock origin as the IMU (its first sample); the first GPS fix arrives about 0.5 s later
+gps_time = gps_time - df['t'].values[0]
 
 # Getting UTM coordinates from csv table
 utm_easting = gps_df['utm_easting'].values
@@ -84,7 +86,8 @@ mag_raw = np.column_stack([mag_x, mag_y])
 mag_centered = mag_raw - HARD_IRON_OFFSET
 mag_calibrated = (SOFT_IRON_MATRIX @ mag_centered.T).T
 
-yaw_mag = np.arctan2(mag_calibrated[:, 1], mag_calibrated[:, 0])
+# VN-100 body frame is x forward, y right, z down, so atan2(-my, mx) turns the same way as gyro_z
+yaw_mag = np.arctan2(-mag_calibrated[:, 1], mag_calibrated[:, 0])
 yaw_mag_unwrapped = np.unwrap(yaw_mag)
 
 gyro_bias = np.mean(gyro_z)
@@ -104,20 +107,36 @@ yaw_gyro_hpf = signal.filtfilt(b_hpf_yaw, a_hpf_yaw, yaw_gyro)
 yaw_fused = yaw_mag_lpf + yaw_gyro_hpf
 
 # Decomposing velocity into easting and northing components
+# yaw increases with CW turns (like gyro_z), the opposite of the CCW math angle, so north uses -sin(yaw)
 ve = vel_fused * np.cos(yaw_fused)
-vn = vel_fused * np.sin(yaw_fused)
+vn = -vel_fused * np.sin(yaw_fused)
 
 # Integrating to get displacement
 xe = integrate.cumulative_trapezoid(ve, timestamps, initial=0)
 xn = integrate.cumulative_trapezoid(vn, timestamps, initial=0)
+# Start the IMU path at the first GPS fix, at that fix's time (the car is already moving)
+xe = xe - np.interp(gps_time[0], timestamps, xe)
+xn = xn - np.interp(gps_time[0], timestamps, xn)
 
 # Zero GPS trajectory to start at origin
 easting_zeroed = utm_easting - utm_easting[0]
 northing_zeroed = utm_northing - utm_northing[0]
 
-# Calculating GPS heading for alignment
-gps_heading_initial = np.arctan2(utm_northing[1] - utm_northing[0], utm_easting[1] - utm_easting[0])
-imu_heading_initial = yaw_fused[0]
+# Calculating headings for alignment: the direction travelled over the first 30 s of motion,
+# measured the same way on both paths (distance-weighted centroid of points more than 1 m from
+# the start). Comparing a single yaw sample at t=0 with the GPS direction does not work here
+# because the car is parked at t=0 and turns while pulling away.
+def path_heading(e, n, t, window_s=30.0, min_dist=1.0):
+    in_window = (t - t[0]) <= window_s
+    de, dn = e[in_window] - e[0], n[in_window] - n[0]
+    dist = np.sqrt(de**2 + dn**2)
+    moving = dist > min_dist
+    return np.arctan2(np.sum(dn[moving] * dist[moving]), np.sum(de[moving] * dist[moving]))
+
+gps_heading_initial = path_heading(utm_easting, utm_northing, gps_time)
+# IMU path sampled at the GPS fix times, so both headings use the same instants
+imu_heading_initial = path_heading(np.interp(gps_time, timestamps, xe),
+                                   np.interp(gps_time, timestamps, xn), gps_time)
 
 # Rotating angle to align IMU with GPS
 rotation_angle = gps_heading_initial - imu_heading_initial

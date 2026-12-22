@@ -1,13 +1,13 @@
-"""Yaw estimation: five independent streams + their pairwise comparison.
+"""Yaw estimation: seven heading streams + their pairwise comparison.
 
 Streams (all stored in yaw.csv in the same CW-positive convention):
 
-  yaw_mag_cal       calibrated magnetometer, atan2(my, mx)
+  yaw_mag_cal       calibrated magnetometer, atan2(-my, mx)
   yaw_gyro          integrated gyro_z with idle_car bias subtracted
   yaw_fused         complementary filter: LPF(mag) + HPF(gyro), 0.1 Hz cutoff
-  yaw_quat          VN-100 onboard quaternion (sign-flipped to match convention)
-  yaw_gps           GPS-constrained complementary filter (--yaw-source gps_constrained
-                    in trajectory.py): LPF(GPS course) + HPF(gyro), 0.5 Hz cutoff,
+  yaw_quat          VN-100 onboard quaternion (already CW-positive; stored as is)
+  yaw_gps           GPS-constrained complementary filter (--yaw-source gps in
+                    trajectory.py): LPF(GPS course) + HPF(gyro), 0.5 Hz cutoff,
                     where GPS speed > 3 m/s. Anchors heading to GPS observations
                     instead of the magnetometer.
   yaw_kalman        forward Kalman filter on [yaw, gyro_bias] with magnetometer +
@@ -61,7 +61,10 @@ def calibrate_mag(mx: np.ndarray, my: np.ndarray, hard_iron: np.ndarray, soft_ir
 
 
 def yaw_from_mag(mag_xy: np.ndarray) -> np.ndarray:
-    return np.unwrap(np.arctan2(mag_xy[:, 1], mag_xy[:, 0]))
+    # VN-100 body frame is x forward, y right, z down, so a CW (right) turn makes the
+    # horizontal field rotate CCW in the body frame. atan2(-my, mx) therefore increases
+    # with CW turns, matching the integrated gyro_z. atan2(my, mx) would turn the other way.
+    return np.unwrap(np.arctan2(-mag_xy[:, 1], mag_xy[:, 0]))
 
 
 def yaw_from_gyro(gyro_z: np.ndarray, t: np.ndarray, bias: float) -> np.ndarray:
@@ -283,7 +286,7 @@ def main():
     old = compute_yaw(t, mx, my, gz, OLD_HARD_IRON_OFFSET_TESLA, OLD_SOFT_IRON_MATRIX, gyro_bias_z_old, COMPLEMENTARY_CUTOFF_HZ)
 
     # Raw magnetometer yaw (no calibration), purely for the first plot
-    yaw_mag_raw = np.unwrap(np.arctan2(my, mx))
+    yaw_mag_raw = np.unwrap(np.arctan2(-my, mx))
 
     # Independent reference: onboard quaternion
     yaw_quat = yaw_from_quaternion(quat)
@@ -294,14 +297,24 @@ def main():
     yaw_gps = yaw_gps_constrained(t, gz, gyro_bias_z_new, t_gps, gps_course, cutoff_hz=0.5)
     # Tuning: sigma_mag=0.30 reflects the city-driving reality that the magnetometer
     # is noisy. sigma_gps=0.05 trusts GPS course strongly when it's available.
-    # The forward Kalman with these values gives the best post-drive trajectory
-    # (~3x lower error than yaw_fused). The RTS smoother is sensitive to this
+    # The forward Kalman with these values gives ~3x lower trajectory error than
+    # yaw_fused on driving_data. The RTS smoother is sensitive to this
     # tuning -- it makes the model's bias inference back-propagate to the initial
     # state, which on this 41-min dataset moves yaw_rts[0] away from the magnetometer
-    # initial reading. yaw_rts is therefore experimental on long sequences; use
-    # yaw_kalman for the cleanest post-drive trajectory.
+    # initial reading. On driving_data its trajectory error is a little above the forward Kalman's.
+    #
+    # The magnetometer heading is measured from magnetic north through the sensor mount,
+    # while GPS course is measured from grid east, so the two differ by a constant
+    # (declination, frame and mounting). Estimate it as the circular mean of
+    # (course - mag) over samples with a valid course and add it to the magnetometer
+    # measurement, so both Kalman measurements observe the same heading.
+    valid_course = np.isfinite(gps_course)
+    mag_offset = 0.0
+    if valid_course.any():
+        mag_at_gps = np.interp(t_gps[valid_course], t, new["yaw_mag"])
+        mag_offset = float(np.angle(np.mean(np.exp(1j * (gps_course[valid_course] - mag_at_gps)))))
     yaw_kf, yaw_rts, gyro_bias_smoothed = yaw_kalman_rts(
-        t, gz, gyro_bias_z_new, new["yaw_mag"], t_gps, gps_course)
+        t, gz, gyro_bias_z_new, new["yaw_mag"] + mag_offset, t_gps, gps_course)
 
     # ---- Numeric comparison report ----
     def rad_deg(x):
@@ -330,32 +343,32 @@ def main():
     print(f"    max|diff|: {rad_deg(np.max(np.abs(diff)))}")
     print(f"    RMS|diff|: {rad_deg(np.sqrt(np.mean(diff**2)))}")
     print()
-    # The VN-100's onboard quaternion uses the OPPOSITE sign convention to our
-    # magnetometer yaw (atan2(my, mx) decreases when the body turns CCW; the
-    # quaternion's z-Euler angle increases with CW NED yaw). The old pipeline
-    # had the same convention mismatch -- our yaw_quat values are bit-identical
-    # to the previously committed driving_data/imu_heading_data.csv.
-    yaw_quat_signed = -(yaw_quat - yaw_quat[0]) + new["yaw_mag"][0]
-    diff_signed = new["yaw_fused"] - yaw_quat_signed
-    print("  yaw_fused (NEW) vs onboard quaternion (sign-corrected for opposite convention):")
-    print(f"    max|diff|: {rad_deg(np.max(np.abs(diff_signed)))}")
-    print(f"    RMS|diff|: {rad_deg(np.sqrt(np.mean(diff_signed**2)))}")
+    # The VN-100's onboard quaternion z-Euler angle increases with CW NED yaw, the same
+    # convention as the gyro and magnetometer yaw above, so it is compared directly once
+    # its start is aligned. Our yaw_quat values are bit-identical to the previously
+    # committed driving_data/imu_heading_data.csv.
+    diff_quat = new["yaw_fused"] - yaw_quat_aligned
+    print("  yaw_fused (NEW) vs onboard quaternion (start-aligned, same CW-positive convention):")
+    print(f"    max|diff|: {rad_deg(np.max(np.abs(diff_quat)))}")
+    print(f"    RMS|diff|: {rad_deg(np.sqrt(np.mean(diff_quat**2)))}")
     print(f"    (raw quat goes from {yaw_quat[0]:+.2f} to {yaw_quat[-1]:+.2f} rad; mag yaw goes from "
-          f"{new['yaw_mag'][0]:+.2f} to {new['yaw_mag'][-1]:+.2f}; sign-flipping for comparison only)")
+          f"{new['yaw_mag'][0]:+.2f} to {new['yaw_mag'][-1]:+.2f})")
     print()
 
     # Post-drive yaw sources -- these track the actual heading better than yaw_fused
     # over long drives because they incorporate GPS-course observations (Option 1)
     # or weight measurements explicitly (Option 3). Big divergence from yaw_fused
-    # is expected and desired: yaw_fused drifts because of magnetic interference.
+    # is expected: yaw_fused is referenced to magnetic north (the offset printed
+    # below) and follows local magnetic disturbances.
     print("  post-drive yaw sources:")
+    print(f"    magnetometer-to-GPS-course offset added before the Kalman: {rad_deg(mag_offset)}")
     for name, y in [("yaw_gps   (Option 1)", yaw_gps),
                     ("yaw_kalman (Option 3, forward)", yaw_kf),
                     ("yaw_rts   (Option 3, smoothed)", yaw_rts)]:
         diff = y - new["yaw_fused"]
         print(f"    {name:<32}  max|d vs fused|={rad_deg(np.max(np.abs(diff)))}")
     print("    (large divergence is the point: these are anchored to GPS / weighted-optimal")
-    print("     while yaw_fused has known drift from city magnetic interference.)")
+    print("     while yaw_fused is referenced to magnetic north; see the offset above.)")
     print()
 
     # ---- Save yaw streams ----

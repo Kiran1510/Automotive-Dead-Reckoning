@@ -25,7 +25,8 @@ timestamps = timestamps - timestamps[0]
 # Getting corrected forward velocity using gps and IMU fusion
 stationary_mask = timestamps < STATIONARY_WINDOW_S
 acc_x_bias = np.mean(acc_x[stationary_mask])
-acc_x_corrected = acc_x - acc_x_bias
+# The IMU's x axis points to the rear of the car, so forward acceleration is -acc_x
+acc_x_corrected = -(acc_x - acc_x_bias)
 
 vel_imu_raw = integrate.cumulative_trapezoid(acc_x_corrected, timestamps, initial=0)
 
@@ -35,7 +36,8 @@ gps_df = pd.read_csv(INPUT_GPS_CSV)
 lat = np.radians(gps_df['latitude'].values)
 lon = np.radians(gps_df['longitude'].values)
 gps_time = gps_df['t'].values
-gps_time = gps_time - gps_time[0]
+# Same clock origin as the IMU (its first sample); the first GPS fix arrives about 0.5 s later
+gps_time = gps_time - df['t'].values[0]
 
 vel_gps = np.zeros(len(lat))
 
@@ -75,7 +77,8 @@ omega_X_dot = gyro_z * vel_fused
 # Filtering observed lateral acceleration lightly
 lpf_norm_acc = LATERAL_ACC_CUTOFF_HZ / nyq
 b_lpf_acc, a_lpf_acc = signal.butter(BUTTERWORTH_ORDER, lpf_norm_acc, btype='low')
-y_obs_filtered = signal.filtfilt(b_lpf_acc, a_lpf_acc, acc_y)
+# The IMU's y axis points to the left of the car, so rightward acceleration is -acc_y
+y_obs_filtered = signal.filtfilt(b_lpf_acc, a_lpf_acc, -acc_y)
 
 print(f"forward velocity (fused) range: [{vel_fused.min():.2f}, {vel_fused.max():.2f}] m/s")
 print(f"Omega*X_dot range: [{omega_X_dot.min():.2f}, {omega_X_dot.max():.2f}] m/s²")

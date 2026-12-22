@@ -2,9 +2,9 @@
 
 [![CI](https://github.com/Kiran1510/Automotive-Dead-Reckoning/actions/workflows/ci.yml/badge.svg)](https://github.com/Kiran1510/Automotive-Dead-Reckoning/actions/workflows/ci.yml)
 
-2-D position estimation for a vehicle using a VectorNav VN-100 IMU (40 Hz) and a BU-353N GPS (1 Hz). Originally a Northeastern University EECE 5554 lab; the pipeline has since been rewritten end-to-end with a calibrated bag→CSV converter, principled bias estimation from stationary recordings, a Kalman filter that uses GPS course as a yaw observation, and CI that exercises the whole chain on every push.
+2-D position estimation for a vehicle using a VectorNav VN-100 IMU (40 Hz) and a BU-353N GPS (1 Hz). Originally a Northeastern University EECE 5554 lab; the pipeline has since been rewritten end-to-end with a bag→CSV converter, principled bias estimation from stationary recordings, a Kalman filter that uses GPS course as a yaw observation, and CI that runs the chain from bag conversion to trajectory on every push and re-checks the headline number on the full drive.
 
-A 41-minute Boston drive ends with the dead-reckoned trajectory within **260 m mean / 425 m max** of GPS ground truth (Kalman heading, the default). Older pipelines that relied on magnetometer alone for heading were 3× looser.
+A 41-minute Boston drive ends with the dead-reckoned trajectory within **39.1 m mean / 75.3 m max** of GPS ground truth (Kalman heading, the default). Both the forward speed and the Kalman heading are GPS-aided, so this measures the aided pipeline, not free inertial navigation. The legacy `fused` heading (complementary filter: low-passed magnetometer + high-passed gyro) gives 108.2 m mean on the same drive. Without GPS the position drifts quickly, almost entirely through the accelerometer-only speed: in simulated outages the median error is 27.9 m after 30 s and 216.2 m after 120 s ([GPS outages](#gps-outages-what-the-imu-does-on-its-own)).
 
 ![Dead-reckoned trajectory (blue) vs GPS UTM ground truth (red) on the 41-minute Boston drive](build/driving_data/trajectory_imu_vs_gps.png)
 
@@ -28,16 +28,18 @@ for d in data/*/; do .venv/bin/python scripts/bag_to_csv.py "$d"; done
 
 Then open `build/driving_data/trajectory_imu_vs_gps.png`. Done.
 
+No bags? The results table can be reproduced from the CSVs committed in `driving_data/`; see [Without the bags](#without-the-bags-reproduce-the-results-table).
+
 ---
 
 ## Prerequisites
 
-- **Python 3.10 or newer** (tested on 3.12 and 3.14)
-- ~100 MB of disk space for the venv, ~70 MB for the raw bags (largest is `driving_data` at 64 MB), ~30 MB for the generated CSVs and plots
+- **Python 3.10 or newer**. Tested on 3.10, 3.12, 3.13 and 3.14 with the current releases of the packages in `requirements.txt` (every script runs with no warnings and gives identical results); 3.10 is past its end of life, so prefer 3.12 or newer
+- ~230 MB of disk space for the venv (measured with Python 3.13 on macOS), ~70 MB for the raw bags (largest is `driving_data` at 64 MB), ~80 MB for the generated CSVs and plots (a full `driving_data` run writes 78 MiB, 70 MiB of it CSV; the other three recordings are much shorter)
 - **A working `python3 -m venv`** (some Linux distros ship without it — install `python3-venv` if `venv` fails)
 - **No ROS install required** — the bag converter uses [`rosbags`](https://pypi.org/project/rosbags/), which reads `.mcap` directly and registers the custom message types embedded in the bag itself
 
-You will need the four data bags (see *Getting the data* below). They are not in the repo.
+You will need the four data bags (see *Getting the data* below) to run the whole pipeline, including calibration. They are not in the repo; the driving results can be reproduced without them from committed CSVs.
 
 ---
 
@@ -51,7 +53,7 @@ cd Automotive-Dead-Reckoning
 # 2. Create a virtual environment (using the in-repo .venv keeps it isolated)
 python3 -m venv .venv
 
-# 3. Install dependencies (numpy, pandas, scipy, matplotlib, rosbags)
+# 3. Install dependencies (numpy, pandas, scipy, matplotlib, rosbags; folium, utm, staticmap for the map overlay)
 .venv/bin/pip install -r requirements.txt
 
 # 4. Verify the install works
@@ -91,9 +93,24 @@ Each recording captures different conditions; the pipeline needs all four:
 | `engine_on` | ~37 s | Parked, engine running | Same as idle_car, but with engine vibration. Used to characterize engine-induced magnetic offset and to inform Kalman noise tuning |
 | `driving_data` | ~41 min | Full Boston driving run | The main analysis target. Produces the final trajectory plot |
 
-If your file names differ, you can either rename to match the table above or point the scripts at custom directories — every script accepts `--build <dir>` and explicit paths.
+If your file names differ, you can either rename to match the table above or point the scripts at custom directories: the analysis scripts accept `--build <dir>`, and `bag_to_csv.py` takes an explicit bag path plus `--out <dir>`. `calibration.py` expects the four dataset directory names above.
 
 If you only want to see the pipeline run without obtaining the full bags, **CI does this on every push** against a 5-second fixture bag committed at `tests/fixtures/driving_tiny/` — see the workflow log at the badge link above.
+
+### Without the bags: reproduce the results table
+
+The bags are not in the repo, but the original lab's CSV export of the drive is: `driving_data/driving_data_0_imu.csv` (gyro, accelerometer, magnetometer), `driving_data/imu_heading_data.csv` (the VN-100 quaternion for the same samples) and `driving_data/driving_data_0_gps.csv`. `scripts/legacy_csv_to_build.py` rebuilds `build/driving_data/{imu,gps}.csv` from them in the converter's schema, after which the analysis stages run on the full 41-minute drive:
+
+```bash
+.venv/bin/python scripts/legacy_csv_to_build.py
+.venv/bin/python scripts/yaw.py driving_data
+.venv/bin/python scripts/velocity.py driving_data
+for s in fused quat gps rts kalman; do   # kalman last: its plot and trajectory.csv are the ones kept
+  .venv/bin/python scripts/trajectory.py driving_data --yaw-source "$s"
+done
+```
+
+The numbers in the [yaw source table](#yaw-source-comparison-the-most-interesting-result) come from these commands. `calibration.py` cannot be re-run this way: it needs the `circle_data`, `idle_car` and `engine_on` bags, which are not committed, so the analysis stages read the committed `config/calibration.json` (its output on the original bags).
 
 ---
 
@@ -109,7 +126,7 @@ build/<dataset>/{imu.csv, gps.csv}                 flat CSVs (quaternion preserv
 config/calibration.json                            hard/soft iron, biases, mount tilt, noise floors
         │
         ▼   scripts/yaw.py <dataset>
-build/<dataset>/yaw.csv  +  four yaw plots
+build/<dataset>/yaw.csv  +  five yaw plots
         │
         ▼   scripts/velocity.py <dataset>
 build/<dataset>/velocity.csv  +  3-panel plot  +  GPS-distance comparison
@@ -121,7 +138,7 @@ build/<dataset>/dead_reckoning_comparison.png      ωẊ vs lateral-acc consiste
 build/<dataset>/trajectory_imu_vs_gps.png          final 2D dead-reckoned path vs GPS
 ```
 
-Each stage emits artifacts to `build/<dataset>/` and prints a `new-vs-old` numeric comparison so any refactor is held to a "match or exceed" standard. The `build/` directory is gitignored except for PNG outputs (which are checked in so they're browsable on GitHub).
+Each stage emits artifacts to `build/<dataset>/` (calibration writes `config/calibration.json`), and every stage after the converter prints a `new-vs-old` numeric comparison so any refactor is held to a "match or exceed" standard. Generated CSV and JSON files in `build/` are gitignored; the PNG plots and the map exports (HTML/KML) are checked in so they're browsable on GitHub.
 
 ---
 
@@ -162,7 +179,7 @@ To re-run for a different dataset (say `engine_on`), repeat steps 3–6 with tha
 | `trajectory.py` | `--yaw-source fused` | Legacy LPF(mag) + HPF(gyro) |
 | `trajectory.py` | `--yaw-source quat` | VN-100 onboard quaternion |
 | `trajectory.py` | `--yaw-source gps` | Complementary GPS-course + gyro |
-| `trajectory.py` | `--yaw-source rts` | Kalman + RTS smoother (experimental) |
+| `trajectory.py` | `--yaw-source rts` | Kalman + RTS backward smoother |
 
 All three GPS methods are computed *every run* regardless of `--gps-method`; the flag only picks which one feeds the complementary velocity filter. The comparison CSV (`gps_distance_methods.csv`) is always written.
 
@@ -181,19 +198,21 @@ On stationary bags, true yaw is constant, so each filter's output std measures i
 
 ## Scripts reference
 
-Every script supports `--help`. Quick summary:
+Every script except `inspect_bag.py` (which takes only an optional bag path) supports `--help`. Quick summary:
 
 | Script | One-line purpose | Reads | Writes |
 |---|---|---|---|
 | `scripts/bag_to_csv.py <bag_dir>` | Convert a single `.mcap` bag to flat CSVs | `data/<bag>/*.mcap` | `build/<bag>/{imu,gps}.csv` |
+| `scripts/legacy_csv_to_build.py` | Rebuild the driving_data inputs from the committed legacy CSVs (no bags needed) | `driving_data/{driving_data_0_imu,imu_heading_data,driving_data_0_gps}.csv` | `build/driving_data/{imu,gps}.csv` |
 | `scripts/inspect_bag.py <bag_dir>` | Dump the schema of `/imu` and `/gps` messages (debug aid for unfamiliar bags) | `data/<bag>/*.mcap` | stdout |
 | `scripts/slice_bag.py <src> <duration_s> <dst>` | Trim a bag down to its leading N seconds (used to make the CI fixture) | source bag | new bag |
 | `scripts/calibration.py` | Magnetometer hard/soft iron + gyro/accel bias + tilt analysis + noise floors | `build/{circle_data, idle_car, engine_on, driving_data}/imu.csv` | `config/calibration.json` + `build/circle_data/magnetometer_calibration.png` |
-| `scripts/yaw.py <dataset>` | All five heading streams (mag, gyro, complementary, quat, Kalman, RTS) | `build/<dataset>/{imu,gps}.csv` + `config/calibration.json` | `build/<dataset>/yaw.csv` + 5 PNGs |
+| `scripts/yaw.py <dataset>` | All seven heading streams (mag, gyro, complementary, quat, GPS-course, Kalman, RTS) | `build/<dataset>/{imu,gps}.csv` + `config/calibration.json` | `build/<dataset>/yaw.csv` + 5 PNGs |
 | `scripts/velocity.py <dataset>` | Fused forward velocity from GPS + IMU | `build/<dataset>/{imu,gps}.csv` + calibration JSON | `velocity.csv` + 2 PNGs + GPS-method comparison CSV |
 | `scripts/dead_reckon.py <dataset>` | ω·V vs ÿ_obs rigid-body sanity check | `build/<dataset>/{imu,velocity}.csv` + calibration JSON | `dead_reckoning_comparison.png` |
 | `scripts/trajectory.py <dataset>` | 2-D path integration in UTM frame with alignment to GPS | `build/<dataset>/{yaw,velocity,gps}.csv` | `trajectory.csv` + `trajectory_imu_vs_gps.png` |
-| `scripts/verify_filter.py <dataset>` | Diagnostic: compares all yaw streams' std on a dataset; flags inconsistencies | `build/<dataset>/yaw.csv` | stdout |
+| `scripts/gps_outage.py <dataset>` | Simulated GPS outages: unaided speed / heading drift vs outage length | `build/<dataset>/{imu,gps,yaw,velocity}.csv` + calibration JSON | `gps_outage.png` + `gps_outage.csv` |
+| `scripts/verify_filter.py <dataset>` | Diagnostic: compares all yaw streams' std on a dataset; flags inconsistencies | `build/<dataset>/{yaw,gps}.csv` (re-runs `yaw.py` first unless `--skip-rerun`) | stdout |
 | `scripts/map_trajectory.py <dataset>` | Overlay GPS + IMU dead-reckoned trajectories on real-world map tiles | `build/<dataset>/{gps,trajectory}.csv` | `trajectory_on_map.{html,kml,png}` |
 
 ---
@@ -204,9 +223,9 @@ Every script supports `--help`. Quick summary:
 
 ![Trajectory IMU vs GPS](build/driving_data/trajectory_imu_vs_gps.png)
 
-The headline plot. Blue is the dead-reckoned path computed only from the IMU's integrated velocity and chosen yaw source; red is the GPS UTM ground truth. They should track each other closely; divergence reveals heading drift.
+The headline plot. Blue is the dead-reckoned path computed from the fused forward speed (`vel_fused`: GPS speed below 0.1 Hz plus integrated IMU acceleration above it) and the chosen yaw source; red is the GPS UTM ground truth. They should track each other closely; divergence reveals heading drift.
 
-With the default `--yaw-source kalman`, expect **260 m mean / 425 m max / 325 m final** error over the 41-minute drive.
+With the default `--yaw-source kalman`, expect **39.1 m mean / 75.3 m max / 46.4 m final** error over the 41-minute drive.
 
 ### `build/driving_data/trajectory_on_map.png`
 
@@ -227,7 +246,7 @@ The script also writes:
 
 ![All five yaw sources compared](build/driving_data/yaw_all_sources.png)
 
-Overlay of all five yaw streams. The Kalman/RTS streams (red and blue) should track each other tightly; `yaw_fused` (green) visibly drifts upward over the drive because the magnetometer is responding to magnetic interference, not real rotation. `yaw_quat` (purple) is the VN-100's own answer.
+Overlay of all five yaw streams. The Kalman/RTS streams (blue and red) track each other tightly and follow GPS course. `yaw_fused` (green) follows the same turns but sits below them, because the magnetometer measures heading from magnetic north through the sensor mount rather than from GPS course (`yaw.py` estimates this offset as 74.8° on this drive). `yaw_quat` (purple) is the VN-100's own answer.
 
 ### `build/circle_data/magnetometer_calibration.png`
 
@@ -245,39 +264,67 @@ Top: raw IMU-integrated speed (drifts because acc_x bias residuals integrate ove
 
 ![Dead-reckoning consistency check](build/driving_data/dead_reckoning_comparison.png)
 
-ω·V (predicted lateral accel from yaw rate × forward speed) plotted against the measured lateral accel. Curves should overlap in shape; a constant offset reveals a residual acc_y bias that the filters didn't fully remove.
+ω·V (predicted lateral accel from yaw rate × forward speed) plotted against the measured lateral accel (−acc_y, because the IMU faces the rear of the car). Curves should overlap in shape; a constant offset reveals a residual acc_y bias that the filters didn't fully remove.
 
 ### `build/driving_data/gps_distance_methods.png`
 
 ![GPS distance method comparison](build/driving_data/gps_distance_methods.png)
 
-Three GPS-derived speed traces overlaid (Haversine, Pythagorean lat/lon, Pythagorean UTM). The lower panel shows pairwise deltas — typically below 0.025 m/s, three orders of magnitude under GPS noise. The takeaway is "the choice between these three doesn't matter for accuracy at car-segment scale; pick the one that matches your coordinate frame."
+Three GPS-derived speed traces overlaid (Haversine, Pythagorean lat/lon, Pythagorean UTM). The lower panel shows pairwise deltas — typically below 0.025 m/s, well under the GPS speed noise. The takeaway is "the choice between these three doesn't matter for accuracy at car-segment scale; pick the one that matches your coordinate frame."
 
 ### `build/driving_data/yaw_complementary_filter.png` and `yaw_four_panel.png`
 
-Two complementary views of the legacy `yaw_fused` filter. The two-panel version shows LPF(mag) and HPF(gyro) separately and then their sum (the fused yaw). The four-panel adds the VN-100 onboard quaternion yaw as an independent reference. Both make the magnetometer-drift problem visible: the LPF mag yaw is fairly stable in the middle of the drive but drifts at the ends, where the Kalman filter would be relying on GPS instead.
+Two complementary views of the legacy `yaw_fused` filter. The two-panel version shows LPF(mag) and HPF(gyro) separately and then their sum (the fused yaw). The four-panel adds the VN-100 onboard quaternion yaw as an independent reference. The magnetometer, fused and quaternion yaw all turn in the same direction as the gyro; their absolute values are referenced to magnetic north, not to GPS course.
 
 ---
 
 ## Yaw source comparison (the most interesting result)
 
-The complementary filter (`yaw_fused`) drifts ~50° RMS over 41 minutes of Boston driving because urban magnetic field varies spatially. Anchoring yaw to GPS course instead makes a measurable difference in trajectory accuracy:
+The complementary filter (`yaw_fused`) measures heading from magnetic north through the sensor mount, so it differs from GPS course by a roughly constant offset (74.8° on this drive, estimated by `yaw.py`) that also varies along the drive; the trajectory alignment has to absorb the offset. The Kalman and RTS streams use GPS course as an observation (with the magnetometer shifted by that offset), so their trajectories need almost no alignment rotation (−1.14° and −1.80°). Anchoring yaw to GPS course makes a measurable difference in trajectory accuracy:
 
 | `--yaw-source` | mean (m) | max (m) | final (m) | Notes |
 |---|---|---|---|---|
-| **`kalman`** (default) | **260** | **425** | 325 | Forward Kalman with magnetometer + GPS course |
-| `fused` | 763 | 2454 | 263 | Legacy complementary filter (LPF mag + HPF gyro) |
-| `quat` | 508 | 1316 | 1294 | VN-100 onboard sensor fusion |
-| `gps` | 2279 | 4387 | **58** | GPS course / gyro complementary — best endpoint, wanders mid-drive |
-| `rts` | 1710 | 3136 | 209 | Kalman + RTS smoother (experimental) |
+| **`kalman`** (default) | **39.1** | **75.3** | 46.4 | Forward Kalman with magnetometer + GPS course |
+| `fused` | 108.2 | 240.6 | 240.4 | Legacy complementary filter (LPF mag + HPF gyro) |
+| `quat` | 556.3 | 1289.0 | 1279.0 | VN-100 onboard sensor fusion |
+| `gps` | 191.8 | 358.6 | **31.4** | GPS course / gyro complementary |
+| `rts` | 44.1 | 84.2 | 41.7 | Kalman + RTS backward smoother |
 
-The RTS smoother is provably optimal under linear-Gaussian assumptions and *does* outperform the forward Kalman on stationary data (verified with `verify_filter.py idle_car`: yaw_rts std 0.010° vs yaw_kalman 0.10°). On the long urban drive the model assumptions break down — that's an open research direction tracked in the project's local design notes.
+`gps` follows GPS course closely while moving, but its alignment rotation comes out at −9.4° (the Kalman and RTS streams need under 2°), and that dominates its error. The drive is a loop whose GPS track ends 12.9 m from where it starts, so the final-error column says little on its own.
+
+The RTS smoother is provably optimal under linear-Gaussian assumptions and *does* outperform the forward Kalman on stationary data (verified with `verify_filter.py idle_car`: yaw_rts std 0.010° vs yaw_kalman 0.10°). On this drive its trajectory error is a little higher than the forward Kalman's (44.1 vs 39.1 m mean); `kalman` remains the default `--yaw-source`.
+
+Don't read much into the `kalman`/`rts` ordering. The alignment rotation is estimated from the first 30 s of motion only, and the error over the whole drive is sensitive to it: rotating the aligned `kalman` path by a further −1° / +1° gives 51.6 / 33.8 m mean error, and the same ±1° moves `rts` to 59.7 / 31.8 m (`trajectory.py` prints this for every run).
+
+---
+
+## GPS outages: what the IMU does on its own
+
+The table above measures the GPS-aided pipeline. `scripts/gps_outage.py` simulates GPS outages to measure the unaided drift. At 94 starts where the car is moving (GPS speed > 3 m/s, from 120 s into the drive, at least 10 s apart), GPS is dropped for up to 120 s:
+
+- **speed** comes only from the accelerometer: the GPS speed over the last fix interval before the outage, then integrated bias-corrected forward acceleration;
+- **heading** comes only from a forward pass of the Kalman filter with GPS course removed after the outage start (gyro + magnetometer), with the magnetometer offset estimated from the fixes before the outage.
+
+Position error at the end of the outage against the GPS fix at that time, median / 95th percentile over the 94 outages (m):
+
+| speed + heading | 10 s | 30 s | 60 s | 120 s |
+|---|---|---|---|---|
+| IMU + IMU (a real outage) | 6.4 / 21.3 | 27.9 / 103.1 | 80.1 / 262.8 | 216.2 / 538.8 |
+| IMU + GPS-aided | 6.3 / 21.2 | 27.2 / 100.0 | 81.3 / 261.2 | 212.6 / 540.2 |
+| GPS-aided + IMU | 2.2 / 5.4 | 4.2 / 13.7 | 8.1 / 21.0 | 18.5 / 48.6 |
+| GPS-aided + GPS-aided (reference) | 1.9 / 4.2 | 3.1 / 7.1 | 4.6 / 10.7 | 7.4 / 15.5 |
+
+![Dead-reckoning error growth after a simulated GPS outage](build/driving_data/gps_outage.png)
+
+The accelerometer-only speed dominates the drift: putting GPS heading back changes almost nothing, while GPS speed with the IMU-only heading stays at 18.5 m median after 120 s (7.4 m with both aided). For scale, a constant forward-acceleration error of 0.03 m/s², which is gravity through 0.18° of pitch or road grade, integrates to ½·0.03·120² = 216 m in 120 s.
+
+Caveats: the windows overlap and all come from one drive, so the percentiles are not independent trials; the Kalman noise settings were chosen partly by looking at this drive's whole-trajectory error; the GPS-aided variants use the pipeline's own speed and heading, which are not causal (zero-phase filtering, whole-drive magnetometer offset); and GPS itself has metre-level error. The script takes about 2 minutes.
 
 ---
 
 ## Continuous integration
 
-`.github/workflows/ci.yml` runs the full pipeline on every push and pull request against a committed 5-second fixture bag (`tests/fixtures/driving_tiny/`). It:
+`.github/workflows/ci.yml` runs the pipeline from bag conversion through trajectory on every push and pull request against a committed 5-second fixture bag (`tests/fixtures/driving_tiny/`). It does not run `calibration.py`, `verify_filter.py`, `map_trajectory.py` or `gps_outage.py` (which needs more than the fixture's 5 s). It:
 
 1. Sets up Python 3.12 and installs `requirements.txt`
 2. Converts the fixture bag
@@ -286,6 +333,8 @@ The RTS smoother is provably optimal under linear-Gaussian assumptions and *does
 5. Validates the canonical column schemas on `imu.csv` and `gps.csv`
 
 Total runtime ~30 s. The fixture calibration JSON at `tests/fixtures/calibration.json` is pinned so the analysis stages have something deterministic to read against.
+
+A second job, `full-drive`, checks the headline number. It rebuilds the full 41-minute drive from the committed CSVs with `scripts/legacy_csv_to_build.py`, runs yaw, velocity and trajectory (`--yaw-source kalman`) with the committed `config/calibration.json`, and fails if the mean error differs from the value in the README's headline and yaw-source table by more than 0.05 m. These steps take about 15 s on a laptop, plus dependency installation.
 
 ---
 
@@ -297,30 +346,34 @@ Total runtime ~30 s. The fixture calibration JSON at `tests/fixtures/calibration
 │   ├── driving_data/
 │   ├── engine_on/
 │   └── idle_car/
-├── build/                             # generated outputs (gitignored except PNGs)
+├── build/                             # generated outputs (CSV/JSON gitignored)
 │   ├── circle_data/                   # magnetometer_calibration.png + CSVs
 │   └── driving_data/                  # yaw / velocity / dead_reckon / trajectory plots + CSVs
 ├── config/
 │   └── calibration.json               # produced by scripts/calibration.py — committed
 ├── scripts/
 │   ├── bag_to_csv.py                  # .mcap → imu.csv + gps.csv
+│   ├── legacy_csv_to_build.py         # committed legacy CSVs → imu.csv + gps.csv (no bags)
 │   ├── inspect_bag.py                 # dump bag schema
 │   ├── slice_bag.py                   # cut leading N seconds of a bag
 │   ├── calibration.py                 # produce config/calibration.json
-│   ├── yaw.py                         # five heading streams
+│   ├── yaw.py                         # seven heading streams
 │   ├── velocity.py                    # GPS + IMU fused velocity
 │   ├── dead_reckon.py                 # ωẊ vs ÿ_obs consistency check
 │   ├── trajectory.py                  # final 2-D path + alignment to GPS
-│   └── verify_filter.py               # stationary-data filter regression check
+│   ├── gps_outage.py                  # simulated GPS outages: unaided drift
+│   ├── verify_filter.py               # stationary-data filter regression check
+│   └── map_trajectory.py              # GPS + IMU trajectories on map tiles
 ├── tests/fixtures/                    # CI fixture bag + pinned calibration snapshot
 ├── .github/workflows/ci.yml           # CI definition
-├── circle_data/, driving_data/        # original lab submission preserved for reference
+├── circle_data/, driving_data/        # original lab scripts and CSVs, kept for reference
+├── report/lab5_report.tex            # LaTeX source of Lab5 Report.pdf (figures come from build/)
 ├── requirements.txt
 ├── Lab5 Report.pdf
 └── README.md
 ```
 
-The legacy `circle_data/` and `driving_data/` top-level directories contain the original lab CSVs/scripts; they're kept for reference but are not part of the new pipeline. Everything new is under `scripts/` and `data/` / `build/`.
+The legacy `circle_data/` and `driving_data/` top-level directories contain the original lab CSVs/scripts; they're kept for reference but are not part of the new pipeline. The same fixes as in `scripts/` (magnetometer yaw sign, accelerometer sign, trajectory alignment, one clock for IMU and GPS) have been applied to the legacy scripts, so they no longer reproduce the original November 2025 report (in the repository history). The revised `Lab5 Report.pdf` describes `scripts/`, not these. Everything new is under `scripts/` and `data/` / `build/`.
 
 ---
 
@@ -338,13 +391,19 @@ Activate the venv first, or call its Python explicitly:
 ```
 (All examples in this README use the absolute `.venv/bin/python` path so this can't happen.)
 
-### `FileNotFoundError: data/driving_data/metadata.yaml`
+### `error: .../data/driving_data does not look like a ROS2 bag (no metadata.yaml)`
 
-The script is looking for the standard ROS2 bag layout. Check that each dataset directory contains both the `.mcap` file *and* `metadata.yaml`. If you only have the `.mcap`, you can synthesize the metadata with `ros2 bag info <file>.mcap > metadata.yaml` (requires a ROS install), or grab it from someone who recorded the bag.
+The script is looking for the standard ROS2 bag layout. Check that each dataset directory contains both the `.mcap` file *and* `metadata.yaml`. If you only have the `.mcap`, regenerate the metadata with `ros2 bag reindex` (requires a ROS 2 install; checked with Jazzy):
+
+```bash
+ros2 bag reindex data/driving_data -s mcap   # writes data/driving_data/metadata.yaml
+```
+
+The reindexer only picks up files named `<directory>_<N>.mcap` (here `driving_data_0.mcap`); otherwise it reports "No storage files found for reindexing". Redirecting `ros2 bag info` into `metadata.yaml` does not work: it prints a human-readable summary, not the metadata file.
 
 ### Pipeline emits a sensible value at every stage but the final trajectory plot is wildly off
 
-Check that you ran `scripts/calibration.py` first — it writes `config/calibration.json` which `yaw.py`, `velocity.py`, and `trajectory.py` all depend on. The committed `config/calibration.json` corresponds to the original recordings; if you swap in new bags, recalibrate.
+Check that you ran `scripts/calibration.py` first — it writes `config/calibration.json`, which `yaw.py`, `velocity.py`, and `dead_reckon.py` all read (`trajectory.py` uses their outputs). The committed `config/calibration.json` corresponds to the original recordings; if you swap in new bags, recalibrate.
 
 ### `bag_to_csv.py` fails with a typestore error
 
@@ -354,14 +413,18 @@ Make sure your `rosbags` version is recent (≥ 0.10): `.venv/bin/pip install -U
 
 ## Methods (summary)
 
-- **Magnetometer calibration**: Fitzgibbon-Pilu-Fisher direct ellipse fit on the `circle_data` recording, giving 2-D hard-iron offset + soft-iron matrix. Quality metric (radius-std after correction) is 5.5% tighter than the old midpoint-of-min/max approach.
-- **Gyro / accelerometer bias**: mean of stationary `idle_car` readings (replaces "first 10 s of driving" — which we verified was *not* actually stationary on this dataset).
-- **Mount-tilt analysis**: cross-checks the gravity vector across all three stationary windows (idle_car, engine_on, first-10s-of-driving). Pitch is stable across recordings → fixed 3-D printed mount; roll spreads with parking-spot camber.
-- **Heading fusion**: defaults to a Kalman filter with state `[yaw, gyro_bias]`, magnetometer measurement at every IMU sample, GPS course as an additional observation when speed > 3 m/s.
-- **Velocity fusion**: complementary filter, LPF GPS at 0.10 Hz + HPF IMU at 0.10 Hz. UTM-based GPS distance by default for consistency with the trajectory frame; Haversine and Pythagorean lat/lon available as alternatives via flag.
-- **Trajectory alignment**: initial heading from a weighted centroid over the first 30 s of moving GPS samples (more robust than the original 2-point estimate at low speed).
+- **Magnetometer calibration**: Fitzgibbon-Pilu-Fisher direct ellipse fit on the `circle_data` recording, giving 2-D hard-iron offset + soft-iron matrix. Quality metric (radius-std after correction) is 5.5% tighter than the old approach (min/max-midpoint hard iron, then a centered ellipse fit for soft iron).
+- **Gyro / accelerometer bias**: mean of stationary `idle_car` readings (replaces the old whole-drive mean for the gyro and the old "first 10 s of driving" for the accelerometer — a window we verified was *not* actually stationary on this dataset).
+- **Mount-tilt analysis**: cross-checks the gravity vector across three windows (idle_car, engine_on, and the first 10 s of driving, which is not fully stationary). Pitch is stable across recordings → fixed 3-D printed mount; roll spreads with parking-spot camber.
+- **Heading fusion**: defaults to a Kalman filter with state `[yaw, gyro_bias]`, magnetometer measurement at every IMU sample (shifted by its constant offset to GPS course, estimated over the drive), GPS course as an additional observation when speed > 3 m/s. All yaw streams use the gyro's CW-positive sign; the magnetometer yaw is `atan2(-my, mx)` in the VN-100's own x-forward, y-right, z-down frame. The sensor is mounted facing the rear of the car, which adds a constant 180° to the magnetometer heading; the offset to GPS course absorbs it.
+- **Velocity fusion**: complementary filter, LPF GPS at 0.10 Hz + HPF IMU at 0.10 Hz. Forward acceleration is −acc_x, because the VN-100's x axis points to the rear of the car (`velocity.py` prints a correlation that checks this sign). UTM-based GPS distance by default for consistency with the trajectory frame; Haversine and Pythagorean lat/lon available as alternatives via flag.
+- **Trajectory alignment**: IMU and GPS share one clock, zeroed at the first IMU sample. The dead-reckoned path starts at the first GPS fix and is rotated so its direction over the first 30 s of motion matches the GPS path's direction over the same window (both sampled at the GPS fix times, both from a distance-weighted centroid). This is more robust than the original 2-point GPS estimate at low speed, and than comparing against a single initial yaw sample when the car turns while pulling away.
 
-A more detailed write-up is in `Lab5 Report.pdf`.
+`Lab5 Report.pdf` is the lab report, revised in December 2026 to describe this pipeline, its results and the GPS-outage experiment; it replaces the original November 2025 submission, which is in the repository history. Rebuild it from `report/lab5_report.tex` with [Tectonic](https://tectonic-typesetting.github.io/):
+
+```bash
+cd report && tectonic lab5_report.tex && mv lab5_report.pdf "../Lab5 Report.pdf"
+```
 
 ---
 
@@ -380,4 +443,4 @@ MIT. See `LICENSE`.
 - Northeastern University EECE 5554 Course Staff
 - ROS2 community
 - Open-source sensor driver contributors
-- Only parts of the main branch of this repository was generated using LLM-assisted coding applications (Claude Code, Opus 4.6 with 1M token window). There may be mismatches between features described in the README and the actual code. If you come across any, please raise an issue.
+- Parts of this repository were written and revised with AI coding tools.

@@ -6,6 +6,9 @@ data/
 build/*/*.csv
 build/*/*.json
 
+# Intermediate report build output (the committed copy is "Lab5 Report.pdf")
+report/lab5_report.pdf
+
 # Local Python virtualenv
 .venv/
 

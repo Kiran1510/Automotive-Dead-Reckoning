@@ -31,7 +31,8 @@ mag_centered = mag_raw - HARD_IRON_OFFSET
 mag_calibrated = (SOFT_IRON_MATRIX @ mag_centered.T).T
 
 # Calculating calibrated yaw from magnetometer and unwrapping (prevents discontinuities/artifacts in the plot)
-yaw_calibrated = np.arctan2(mag_calibrated[:, 1], mag_calibrated[:, 0])
+# VN-100 body frame is x forward, y right, z down, so atan2(-my, mx) turns the same way as gyro_z
+yaw_calibrated = np.arctan2(-mag_calibrated[:, 1], mag_calibrated[:, 0])
 yaw_calibrated_unwrapped = np.unwrap(yaw_calibrated)
 
 # Integrating gyro to get yaw

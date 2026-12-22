@@ -8,10 +8,10 @@ jobs:
   pipeline:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - name: Set up Python 3.12
-        uses: actions/setup-python@v5
+        uses: actions/setup-python@v7
         with:
           python-version: '3.12'
           cache: pip
@@ -83,4 +83,49 @@ jobs:
           assert len(imu) > 50, f"imu.csv has only {len(imu)} rows"
           assert len(gps) >= 3, f"gps.csv has only {len(gps)} rows"
           print(f"schema OK: imu={len(imu)} rows, gps={len(gps)} rows")
+          PY
+
+  full-drive:
+    # Re-runs the full 41-minute drive from the committed CSVs (no bags) and checks the
+    # README's headline kalman mean error against what the code produces.
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v7
+        with:
+          python-version: '3.12'
+          cache: pip
+
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt
+
+      - name: Rebuild driving_data inputs from the committed CSVs
+        run: python scripts/legacy_csv_to_build.py
+
+      - name: Run yaw stage
+        run: python scripts/yaw.py driving_data
+
+      - name: Run velocity stage
+        run: python scripts/velocity.py driving_data
+
+      - name: Run trajectory stage (--yaw-source kalman)
+        shell: bash  # GitHub runs an explicit bash shell with -o pipefail, so a failure is not hidden by tee
+        run: python scripts/trajectory.py driving_data --yaw-source kalman | tee build/driving_data/trajectory_kalman.log
+
+      - name: Check the mean error against the README
+        run: |
+          python - <<'PY'
+          import re
+          log = open("build/driving_data/trajectory_kalman.log").read()
+          readme = open("README.md").read()
+          measured = float(re.search(r"NEW alignment\s+([\d.]+)", log).group(1))
+          table = float(re.search(r"^\| \*\*`kalman`\*\* \(default\) \| \**([\d.]+)", readme, re.M).group(1))
+          headline = float(re.search(r"within \*\*([\d.]+) m mean", readme).group(1))
+          print(f"measured mean error {measured:.2f} m; README table {table} m, headline {headline} m")
+          for name, value in (("table", table), ("headline", headline)):
+              assert abs(measured - value) <= 0.05, f"README {name} says {value} m, code gives {measured:.2f} m"
           PY

@@ -8,9 +8,9 @@ comparison, and the chosen one feeds into the complementary filter.
   --gps-method haversine      Great-circle distance on lat/lon.
   --gps-method pythagorean    Equirectangular flat-Earth on lat/lon (cos·lat).
 
-On driving_data, max pairwise speed difference is ~0.024 m/s (a thousand
-times below GPS noise), so the choice is a matter of frame consistency and
-code simplicity rather than accuracy.
+On driving_data, max pairwise speed difference is ~0.024 m/s (below the GPS
+speed noise), so the choice is a matter of frame consistency and code
+simplicity rather than accuracy.
 
 Outputs:
   build/<dataset>/velocity.csv             — t, vel_imu_raw, vel_gps_*, vel_fused
@@ -96,8 +96,10 @@ def main():
     with open(args.calibration) as f:
         cal = json.load(f)
 
+    # One clock for both sensors, zeroed at the first IMU sample (as in yaw.py), so the
+    # GPS speed is interpolated onto the IMU samples at the right times.
     t_imu = imu["t"].to_numpy() - imu["t"].iloc[0]
-    t_gps = gps["t"].to_numpy() - gps["t"].iloc[0]
+    t_gps = gps["t"].to_numpy() - imu["t"].iloc[0]
     acc_x = imu["acc_x"].to_numpy()
     lat = gps["latitude"].to_numpy()
     lon = gps["longitude"].to_numpy()
@@ -105,12 +107,28 @@ def main():
     un = gps["utm_northing"].to_numpy()
 
     # ---- IMU velocity, NEW (idle_car at-rest as bias) and OLD (first 10s of drive) ----
+    # The VN-100 is mounted facing the rear of the car: its x axis points backwards (the
+    # original lab report noted this but the code never applied it), so forward
+    # acceleration is -acc_x. The correlation printed below checks the sign on the data.
     acc_x_bias_new = float(cal["accelerometer"]["at_rest_m_s2"][0])
-    vel_imu_new = integrate.cumulative_trapezoid(acc_x - acc_x_bias_new, t_imu, initial=0)
+    vel_imu_new = integrate.cumulative_trapezoid(-(acc_x - acc_x_bias_new), t_imu, initial=0)
 
     mask_old = t_imu < STATIONARY_WINDOW_S
     acc_x_bias_old = float(np.mean(acc_x[mask_old]))
-    vel_imu_old = integrate.cumulative_trapezoid(acc_x - acc_x_bias_old, t_imu, initial=0)
+    vel_imu_old = integrate.cumulative_trapezoid(-(acc_x - acc_x_bias_old), t_imu, initial=0)
+
+    # Was that window stationary? Compare its gyro std with idle_car's (from calibration.py's
+    # noise floors, when the calibration file has them), using calibration.py's 5x test.
+    gyro_std_old = imu.loc[mask_old, ["gyro_x", "gyro_y", "gyro_z"]].std().to_numpy()
+    idle_gyro_std = cal.get("noise_floors", {}).get("idle_car", {}).get("gyro_std_rad_s")
+    if idle_gyro_std is not None:
+        idle_gyro_std = np.asarray(idle_gyro_std)
+        ratio = gyro_std_old / idle_gyro_std
+        moving = np.max(gyro_std_old) >= 5 * np.max(idle_gyro_std)
+        old_window_note = (f"gyro std {ratio.min():.0f}-{ratio.max():.0f}x idle_car's per axis"
+                           + (", not stationary" if moving else ""))
+    else:
+        old_window_note = "gyro std " + ", ".join(f"{s:.2e}" for s in gyro_std_old) + " rad/s"
 
     # ---- Three GPS-speed methods (computed for every run) ----
     v_hav = gps_speed_haversine(lat, lon, t_gps)
@@ -135,11 +153,12 @@ def main():
     print(f"VELOCITY stage on '{args.dataset}'  (gps-method: {args.gps_method})")
     print("=" * width)
     print(f"  IMU: {len(t_imu)} samples, {t_imu[-1]:.1f} s")
-    print(f"  GPS: {len(t_gps)} samples, {t_gps[-1]:.1f} s")
+    print(f"  GPS: {len(t_gps)} samples, {t_gps[-1] - t_gps[0]:.1f} s "
+          f"(first fix {t_gps[0]:.3f} s after the first IMU sample)")
     print()
     print("  acc_x bias:")
     print(f"    NEW (idle_car at-rest):   {acc_x_bias_new:+.4f} m/s^2")
-    print(f"    OLD (first 10s of drive): {acc_x_bias_old:+.4f} m/s^2  (gyro std 30x idle, not actually stationary)")
+    print(f"    OLD (first 10s of drive): {acc_x_bias_old:+.4f} m/s^2  ({old_window_note})")
     print(f"    diff:                     {acc_x_bias_new - acc_x_bias_old:+.4f} m/s^2")
     print()
 
@@ -165,6 +184,12 @@ def main():
     diff = vel_fused_new - vel_fused_old
     print(f"    max|diff|: {np.max(np.abs(diff)):.4f} m/s")
     print(f"    RMS|diff|: {np.sqrt(np.mean(diff ** 2)):.4f} m/s")
+    print()
+    # Above the cutoff the IMU term should follow the GPS speed's own high-frequency part;
+    # a negative correlation would mean the forward-acceleration sign is wrong.
+    corr_hf = float(np.corrcoef(v_imu_hpf, v_gps_on_imu_new - v_gps_lpf)[0, 1])
+    print(f"  sign check: corr(IMU speed HPF, GPS speed - LPF(GPS speed)) = {corr_hf:+.3f}"
+          f"  (only meaningful on recordings much longer than 1/{COMPLEMENTARY_CUTOFF_HZ:.2f} Hz)")
     print()
 
     # ---- Save velocity.csv ----

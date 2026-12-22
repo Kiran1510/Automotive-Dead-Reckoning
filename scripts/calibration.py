@@ -100,11 +100,12 @@ def radius_residual_std(mag_xy: np.ndarray, hard_iron: np.ndarray, soft_iron: np
 def tilt_from_acc(acc_xyz: np.ndarray) -> dict:
     """Decompose a stationary acc reading into pitch / roll / |a| / g-scale error.
 
-    Convention: IMU x = vehicle forward, y = lateral, z = down (so at rest the body-frame
-    gravity vector should point along -z if perfectly level).
+    Convention: IMU x, y, z = the VN-100's own axes, z down (so at rest the accelerometer
+    reads -g along z if perfectly level). The VN-100 is mounted facing the rear of the car,
+    so x points backwards and y to the left (see velocity.py).
 
-      pitch_deg = asin(acc_x / |a|) -- positive means IMU x-axis points slightly down
-                  (i.e. vehicle nose is angled UP relative to the level horizon)
+      pitch_deg = asin(acc_x / |a|) -- positive means the IMU x-axis (towards the rear)
+                  points slightly up
       roll_deg  = asin(-acc_y / |a|) -- positive means right-side-up roll
     """
     a = np.asarray(acc_xyz, dtype=float)
@@ -228,6 +229,7 @@ def main():
     gyro_driving_start_std = driving.loc[driving_stationary_mask, ["gyro_x", "gyro_y", "gyro_z"]].std().to_numpy()
     gyro_idle_std = idle[["gyro_x", "gyro_y", "gyro_z"]].std().to_numpy()
     is_stationary = float(np.max(gyro_driving_start_std)) < 5 * float(np.max(gyro_idle_std))
+    gyro_std_ratio = gyro_driving_start_std / gyro_idle_std  # per axis, driving start / idle_car
 
     tilt_idle = tilt_from_acc(acc_at_rest)
     tilt_engine = tilt_from_acc(engine[["acc_x", "acc_y", "acc_z"]].mean().to_numpy())
@@ -271,8 +273,9 @@ def main():
     print("  decision (for downstream stages):")
     print("    * gyro bias: use idle_car (rotation rate is orientation-invariant; idle is cleanest)")
     print("    * acc bias:  use idle_car. Original velocity_estimate_imu.py used 'first 10s of")
-    print("                 driving' as stationary, but that window has 30x more gyro noise than")
-    print("                 idle_car -- the vehicle was already moving. Using idle_car is")
+    print(f"                 driving' as stationary, but that window's gyro std is "
+          f"{gyro_std_ratio.min():.0f}-{gyro_std_ratio.max():.0f}x")
+    print("                 idle_car's (per axis) -- the vehicle was already moving. Using idle_car is")
     print("                 strictly cleaner. The complementary velocity filter (LPF GPS + HPF IMU)")
     print("                 absorbs any small constant-bias mismatch from per-drive camber, so the")
     print("                 ~0.2 m/s^2 acc_x sensitivity to parking orientation doesn't propagate.")
