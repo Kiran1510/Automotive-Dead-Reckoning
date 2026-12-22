@@ -174,6 +174,14 @@ def main():
     for name, err in (("NEW alignment", err_m), ("OLD (2-point) alignment", err_m_old)):
         print(f"    {name:<22} {err.mean():10.2f} {np.median(err):12.2f} {err.max():10.2f} {err[-1]:11.2f}")
     print()
+    # The alignment rotation is estimated from the first FIRST_HEADING_SECONDS only, so
+    # show how much the error depends on it: rotate the NEW path by a further +-1 degree.
+    print("  sensitivity: NEW alignment rotated by a further")
+    for d_deg in (-1.0, 1.0):
+        xe_d, xn_d = rotate2d(xe_at_gps, xn_at_gps, np.radians(d_deg))
+        err_d = np.sqrt((xe_d - gps_e) ** 2 + (xn_d - gps_n) ** 2)
+        print(f"    {d_deg:+.0f}°: mean {err_d.mean():.2f} m, max {err_d.max():.2f} m")
+    print()
 
     traj_df = pd.DataFrame({
         "t": vel["t"],
