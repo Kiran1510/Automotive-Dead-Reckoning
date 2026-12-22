@@ -35,7 +35,8 @@ gps_df = pd.read_csv(INPUT_GPS_CSV)
 lat = np.radians(gps_df['latitude'].values)
 lon = np.radians(gps_df['longitude'].values)
 gps_time = gps_df['t'].values
-gps_time = gps_time - gps_time[0]
+# Same clock origin as the IMU (its first sample); the first GPS fix arrives about 0.5 s later
+gps_time = gps_time - df['t'].values[0]
 
 vel_gps = np.zeros(len(lat))
 

@@ -41,7 +41,8 @@ gps_df = pd.read_csv(INPUT_GPS_CSV)
 lat = np.radians(gps_df['latitude'].values)
 lon = np.radians(gps_df['longitude'].values)
 gps_time = gps_df['t'].values
-gps_time = gps_time - gps_time[0]
+# Same clock origin as the IMU (its first sample); the first GPS fix arrives about 0.5 s later
+gps_time = gps_time - df['t'].values[0]
 
 # Getting UTM coordinates from csv table
 utm_easting = gps_df['utm_easting'].values
@@ -112,6 +113,9 @@ vn = -vel_fused * np.sin(yaw_fused)
 # Integrating to get displacement
 xe = integrate.cumulative_trapezoid(ve, timestamps, initial=0)
 xn = integrate.cumulative_trapezoid(vn, timestamps, initial=0)
+# Start the IMU path at the first GPS fix, at that fix's time (the car is already moving)
+xe = xe - np.interp(gps_time[0], timestamps, xe)
+xn = xn - np.interp(gps_time[0], timestamps, xn)
 
 # Zero GPS trajectory to start at origin
 easting_zeroed = utm_easting - utm_easting[0]
@@ -129,7 +133,9 @@ def path_heading(e, n, t, window_s=30.0, min_dist=1.0):
     return np.arctan2(np.sum(dn[moving] * dist[moving]), np.sum(de[moving] * dist[moving]))
 
 gps_heading_initial = path_heading(utm_easting, utm_northing, gps_time)
-imu_heading_initial = path_heading(xe, xn, timestamps)
+# IMU path sampled at the GPS fix times, so both headings use the same instants
+imu_heading_initial = path_heading(np.interp(gps_time, timestamps, xe),
+                                   np.interp(gps_time, timestamps, xn), gps_time)
 
 # Rotating angle to align IMU with GPS
 rotation_angle = gps_heading_initial - imu_heading_initial
