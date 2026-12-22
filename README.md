@@ -105,7 +105,7 @@ The bags are not in the repo, but the original lab's CSV export of the drive is:
 .venv/bin/python scripts/legacy_csv_to_build.py
 .venv/bin/python scripts/yaw.py driving_data
 .venv/bin/python scripts/velocity.py driving_data
-for s in kalman fused quat gps rts; do
+for s in fused quat gps rts kalman; do   # kalman last: its plot and trajectory.csv are the ones kept
   .venv/bin/python scripts/trajectory.py driving_data --yaw-source "$s"
 done
 ```
