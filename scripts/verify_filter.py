@@ -44,9 +44,9 @@ def main():
         if not (out_dir / "imu.csv").exists():
             print(f"converting bag for {args.dataset}...")
             subprocess.run([sys.executable, "scripts/bag_to_csv.py",
-                            f"data/{args.dataset}"], check=True)
+                            f"data/{args.dataset}", "--out", str(out_dir)], check=True)
         print(f"running yaw on {args.dataset}...")
-        subprocess.run([sys.executable, "scripts/yaw.py", args.dataset],
+        subprocess.run([sys.executable, "scripts/yaw.py", args.dataset, "--build", str(args.build)],
                         check=True, capture_output=True)
 
     y = pd.read_csv(yaw_csv)
