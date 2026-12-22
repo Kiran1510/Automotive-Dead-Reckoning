@@ -251,7 +251,7 @@ Top: raw IMU-integrated speed (drifts because acc_x bias residuals integrate ove
 
 ![GPS distance method comparison](build/driving_data/gps_distance_methods.png)
 
-Three GPS-derived speed traces overlaid (Haversine, Pythagorean lat/lon, Pythagorean UTM). The lower panel shows pairwise deltas — typically below 0.025 m/s, three orders of magnitude under GPS noise. The takeaway is "the choice between these three doesn't matter for accuracy at car-segment scale; pick the one that matches your coordinate frame."
+Three GPS-derived speed traces overlaid (Haversine, Pythagorean lat/lon, Pythagorean UTM). The lower panel shows pairwise deltas — typically below 0.025 m/s, well under the GPS speed noise. The takeaway is "the choice between these three doesn't matter for accuracy at car-segment scale; pick the one that matches your coordinate frame."
 
 ### `build/driving_data/yaw_complementary_filter.png` and `yaw_four_panel.png`
 
