@@ -28,6 +28,8 @@ for d in data/*/; do .venv/bin/python scripts/bag_to_csv.py "$d"; done
 
 Then open `build/driving_data/trajectory_imu_vs_gps.png`. Done.
 
+No bags? The results table can be reproduced from the CSVs committed in `driving_data/`; see [Without the bags](#without-the-bags-reproduce-the-results-table).
+
 ---
 
 ## Prerequisites
@@ -37,7 +39,7 @@ Then open `build/driving_data/trajectory_imu_vs_gps.png`. Done.
 - **A working `python3 -m venv`** (some Linux distros ship without it — install `python3-venv` if `venv` fails)
 - **No ROS install required** — the bag converter uses [`rosbags`](https://pypi.org/project/rosbags/), which reads `.mcap` directly and registers the custom message types embedded in the bag itself
 
-You will need the four data bags (see *Getting the data* below). They are not in the repo.
+You will need the four data bags (see *Getting the data* below) to run the whole pipeline, including calibration. They are not in the repo; the driving results can be reproduced without them from committed CSVs.
 
 ---
 
@@ -94,6 +96,21 @@ Each recording captures different conditions; the pipeline needs all four:
 If your file names differ, you can either rename to match the table above or point the scripts at custom directories: the analysis scripts accept `--build <dir>`, and `bag_to_csv.py` takes an explicit bag path plus `--out <dir>`. `calibration.py` expects the four dataset directory names above.
 
 If you only want to see the pipeline run without obtaining the full bags, **CI does this on every push** against a 5-second fixture bag committed at `tests/fixtures/driving_tiny/` — see the workflow log at the badge link above.
+
+### Without the bags: reproduce the results table
+
+The bags are not in the repo, but the original lab's CSV export of the drive is: `driving_data/driving_data_0_imu.csv` (gyro, accelerometer, magnetometer), `driving_data/imu_heading_data.csv` (the VN-100 quaternion for the same samples) and `driving_data/driving_data_0_gps.csv`. `scripts/legacy_csv_to_build.py` rebuilds `build/driving_data/{imu,gps}.csv` from them in the converter's schema, after which the analysis stages run on the full 41-minute drive:
+
+```bash
+.venv/bin/python scripts/legacy_csv_to_build.py
+.venv/bin/python scripts/yaw.py driving_data
+.venv/bin/python scripts/velocity.py driving_data
+for s in kalman fused quat gps rts; do
+  .venv/bin/python scripts/trajectory.py driving_data --yaw-source "$s"
+done
+```
+
+The numbers in the [yaw source table](#yaw-source-comparison-the-most-interesting-result) come from these commands. `calibration.py` cannot be re-run this way: it needs the `circle_data`, `idle_car` and `engine_on` bags, which are not committed, so the analysis stages read the committed `config/calibration.json` (its output on the original bags).
 
 ---
 
@@ -186,6 +203,7 @@ Every script except `inspect_bag.py` (which takes only an optional bag path) sup
 | Script | One-line purpose | Reads | Writes |
 |---|---|---|---|
 | `scripts/bag_to_csv.py <bag_dir>` | Convert a single `.mcap` bag to flat CSVs | `data/<bag>/*.mcap` | `build/<bag>/{imu,gps}.csv` |
+| `scripts/legacy_csv_to_build.py` | Rebuild the driving_data inputs from the committed legacy CSVs (no bags needed) | `driving_data/{driving_data_0_imu,imu_heading_data,driving_data_0_gps}.csv` | `build/driving_data/{imu,gps}.csv` |
 | `scripts/inspect_bag.py <bag_dir>` | Dump the schema of `/imu` and `/gps` messages (debug aid for unfamiliar bags) | `data/<bag>/*.mcap` | stdout |
 | `scripts/slice_bag.py <src> <duration_s> <dst>` | Trim a bag down to its leading N seconds (used to make the CI fixture) | source bag | new bag |
 | `scripts/calibration.py` | Magnetometer hard/soft iron + gyro/accel bias + tilt analysis + noise floors | `build/{circle_data, idle_car, engine_on, driving_data}/imu.csv` | `config/calibration.json` + `build/circle_data/magnetometer_calibration.png` |
@@ -308,6 +326,7 @@ Total runtime ~30 s. The fixture calibration JSON at `tests/fixtures/calibration
 │   └── calibration.json               # produced by scripts/calibration.py — committed
 ├── scripts/
 │   ├── bag_to_csv.py                  # .mcap → imu.csv + gps.csv
+│   ├── legacy_csv_to_build.py         # committed legacy CSVs → imu.csv + gps.csv (no bags)
 │   ├── inspect_bag.py                 # dump bag schema
 │   ├── slice_bag.py                   # cut leading N seconds of a bag
 │   ├── calibration.py                 # produce config/calibration.json
