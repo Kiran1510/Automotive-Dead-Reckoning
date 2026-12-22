@@ -114,6 +114,19 @@ def main():
     acc_x_bias_old = float(np.mean(acc_x[mask_old]))
     vel_imu_old = integrate.cumulative_trapezoid(acc_x - acc_x_bias_old, t_imu, initial=0)
 
+    # Was that window stationary? Compare its gyro std with idle_car's (from calibration.py's
+    # noise floors, when the calibration file has them), using calibration.py's 5x test.
+    gyro_std_old = imu.loc[mask_old, ["gyro_x", "gyro_y", "gyro_z"]].std().to_numpy()
+    idle_gyro_std = cal.get("noise_floors", {}).get("idle_car", {}).get("gyro_std_rad_s")
+    if idle_gyro_std is not None:
+        idle_gyro_std = np.asarray(idle_gyro_std)
+        ratio = gyro_std_old / idle_gyro_std
+        moving = np.max(gyro_std_old) >= 5 * np.max(idle_gyro_std)
+        old_window_note = (f"gyro std {ratio.min():.0f}-{ratio.max():.0f}x idle_car's per axis"
+                           + (", not stationary" if moving else ""))
+    else:
+        old_window_note = "gyro std " + ", ".join(f"{s:.2e}" for s in gyro_std_old) + " rad/s"
+
     # ---- Three GPS-speed methods (computed for every run) ----
     v_hav = gps_speed_haversine(lat, lon, t_gps)
     v_pyth_ll = gps_speed_pythagorean_latlon(lat, lon, t_gps)
@@ -142,7 +155,7 @@ def main():
     print()
     print("  acc_x bias:")
     print(f"    NEW (idle_car at-rest):   {acc_x_bias_new:+.4f} m/s^2")
-    print(f"    OLD (first 10s of drive): {acc_x_bias_old:+.4f} m/s^2  (gyro std 30x idle, not actually stationary)")
+    print(f"    OLD (first 10s of drive): {acc_x_bias_old:+.4f} m/s^2  ({old_window_note})")
     print(f"    diff:                     {acc_x_bias_new - acc_x_bias_old:+.4f} m/s^2")
     print()
 
