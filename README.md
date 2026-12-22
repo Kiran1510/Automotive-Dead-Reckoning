@@ -438,4 +438,4 @@ MIT. See `LICENSE`.
 - Northeastern University EECE 5554 Course Staff
 - ROS2 community
 - Open-source sensor driver contributors
-- Parts of this repository were generated using LLM-assisted coding tools (Claude Code, Opus 4.6 with 1M token window).
+- Parts of this repository were written and revised with AI coding tools.
