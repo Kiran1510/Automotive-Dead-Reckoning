@@ -303,8 +303,19 @@ def main():
     # state, which on this 41-min dataset moves yaw_rts[0] away from the magnetometer
     # initial reading. yaw_rts is therefore experimental on long sequences; use
     # yaw_kalman for the cleanest post-drive trajectory.
+    #
+    # The magnetometer heading is measured from magnetic north through the sensor mount,
+    # while GPS course is measured from grid east, so the two differ by a constant
+    # (declination, frame and mounting). Estimate it as the circular mean of
+    # (course - mag) over samples with a valid course and add it to the magnetometer
+    # measurement, so both Kalman measurements observe the same heading.
+    valid_course = np.isfinite(gps_course)
+    mag_offset = 0.0
+    if valid_course.any():
+        mag_at_gps = np.interp(t_gps[valid_course], t, new["yaw_mag"])
+        mag_offset = float(np.angle(np.mean(np.exp(1j * (gps_course[valid_course] - mag_at_gps)))))
     yaw_kf, yaw_rts, gyro_bias_smoothed = yaw_kalman_rts(
-        t, gz, gyro_bias_z_new, new["yaw_mag"], t_gps, gps_course)
+        t, gz, gyro_bias_z_new, new["yaw_mag"] + mag_offset, t_gps, gps_course)
 
     # ---- Numeric comparison report ----
     def rad_deg(x):
@@ -352,6 +363,7 @@ def main():
     # or weight measurements explicitly (Option 3). Big divergence from yaw_fused
     # is expected and desired: yaw_fused drifts because of magnetic interference.
     print("  post-drive yaw sources:")
+    print(f"    magnetometer-to-GPS-course offset added before the Kalman: {rad_deg(mag_offset)}")
     for name, y in [("yaw_gps   (Option 1)", yaw_gps),
                     ("yaw_kalman (Option 3, forward)", yaw_kf),
                     ("yaw_rts   (Option 3, smoothed)", yaw_rts)]:
