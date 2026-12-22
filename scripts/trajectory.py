@@ -1,16 +1,17 @@
 """2D dead-reckoning trajectory in the NE (easting/northing) frame.
 
-Projects the fused forward velocity onto the fused heading, integrates to
-get (xe, xn), and aligns the IMU trajectory to the GPS UTM trajectory by
-matching the initial heading.
+Projects the fused forward velocity onto the heading picked by --yaw-source,
+integrates to get (xe, xn), and aligns the IMU trajectory to the GPS UTM
+trajectory by matching the initial heading.
 
 Inputs:
-  build/<dataset>/yaw.csv       — yaw_fused (heading)
+  build/<dataset>/yaw.csv       — yaw_<source> (heading; --yaw-source picks the column)
   build/<dataset>/velocity.csv  — vel_fused (forward speed)
   build/<dataset>/gps.csv       — utm_easting, utm_northing (ground truth)
 
 Outputs:
-  build/<dataset>/trajectory.csv             — t, xe, xn, gps_e, gps_n (ground truth interp)
+  build/<dataset>/trajectory.csv             — t, xe, xn (aligned dead-reckoned offsets in m
+                                               from the first GPS fix; t as in imu.csv)
   build/<dataset>/trajectory_imu_vs_gps.png  — overlay of dead-reckoned vs GPS
 
 The initial-heading alignment compares the GPS and dead-reckoned path directions
@@ -166,7 +167,7 @@ def main():
     print(f"    NEW ({method}): {np.degrees(gps_heading_new):+.2f}°")
     print(f"    dead-reckoned path heading, same window:      {np.degrees(imu_heading_new):+.2f}°")
     print(f"    OLD (2-point estimate):                       {np.degrees(gps_heading_old):+.2f}°")
-    print(f"    IMU initial yaw_fused:                        {np.degrees(imu_heading_initial):+.2f}°")
+    print(f"    IMU initial yaw_{args.yaw_source + ':':<30}{np.degrees(imu_heading_initial):+.2f}°")
     print(f"    rotation applied (NEW): {np.degrees(rot_new):+.2f}°  (OLD: {np.degrees(rot_old):+.2f}°)")
     print()
     print("  dead-reckoned position error vs GPS UTM ground truth:")
