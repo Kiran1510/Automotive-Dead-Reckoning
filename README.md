@@ -309,6 +309,8 @@ Treat differences of a few metres between `kalman` and `rts` as noise. The align
 
 Total runtime ~30 s. The fixture calibration JSON at `tests/fixtures/calibration.json` is pinned so the analysis stages have something deterministic to read against.
 
+A second job, `full-drive`, checks the headline number. It rebuilds the full 41-minute drive from the committed CSVs with `scripts/legacy_csv_to_build.py`, runs yaw, velocity and trajectory (`--yaw-source kalman`) with the committed `config/calibration.json`, and fails if the mean error differs from the value in the README's headline and yaw-source table by more than 0.05 m. These steps take about 15 s on a laptop, plus dependency installation.
+
 ---
 
 ## Repository structure
