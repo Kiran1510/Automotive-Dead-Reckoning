@@ -1,7 +1,7 @@
 """Verify a dataset's yaw filters against expected behavior.
 
-Runs scripts/yaw.py (and scripts/velocity.py if --motion) on a dataset and
-reports the std (centered) of every yaw stream. The interpretation depends
+Runs scripts/yaw.py on a dataset (unless --skip-rerun) and reports the std
+(centered) of every yaw stream. The interpretation depends
 on the dataset:
 
   STATIONARY datasets (idle_car, engine_on): true yaw is constant, so each

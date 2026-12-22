@@ -1,4 +1,4 @@
-"""Yaw estimation: five independent streams + their pairwise comparison.
+"""Yaw estimation: seven heading streams + their pairwise comparison.
 
 Streams (all stored in yaw.csv in the same CW-positive convention):
 
@@ -6,8 +6,8 @@ Streams (all stored in yaw.csv in the same CW-positive convention):
   yaw_gyro          integrated gyro_z with idle_car bias subtracted
   yaw_fused         complementary filter: LPF(mag) + HPF(gyro), 0.1 Hz cutoff
   yaw_quat          VN-100 onboard quaternion (already CW-positive; stored as is)
-  yaw_gps           GPS-constrained complementary filter (--yaw-source gps_constrained
-                    in trajectory.py): LPF(GPS course) + HPF(gyro), 0.5 Hz cutoff,
+  yaw_gps           GPS-constrained complementary filter (--yaw-source gps in
+                    trajectory.py): LPF(GPS course) + HPF(gyro), 0.5 Hz cutoff,
                     where GPS speed > 3 m/s. Anchors heading to GPS observations
                     instead of the magnetometer.
   yaw_kalman        forward Kalman filter on [yaw, gyro_bias] with magnetometer +
