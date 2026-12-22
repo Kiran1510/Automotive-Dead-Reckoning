@@ -2,7 +2,7 @@
 
 [![CI](https://github.com/Kiran1510/Automotive-Dead-Reckoning/actions/workflows/ci.yml/badge.svg)](https://github.com/Kiran1510/Automotive-Dead-Reckoning/actions/workflows/ci.yml)
 
-2-D position estimation for a vehicle using a VectorNav VN-100 IMU (40 Hz) and a BU-353N GPS (1 Hz). Originally a Northeastern University EECE 5554 lab; the pipeline has since been rewritten end-to-end with a calibrated bag→CSV converter, principled bias estimation from stationary recordings, a Kalman filter that uses GPS course as a yaw observation, and CI that exercises the whole chain on every push.
+2-D position estimation for a vehicle using a VectorNav VN-100 IMU (40 Hz) and a BU-353N GPS (1 Hz). Originally a Northeastern University EECE 5554 lab; the pipeline has since been rewritten end-to-end with a bag→CSV converter, principled bias estimation from stationary recordings, a Kalman filter that uses GPS course as a yaw observation, and CI that exercises the whole chain on every push.
 
 A 41-minute Boston drive ends with the dead-reckoned trajectory within **260 m mean / 425 m max** of GPS ground truth (Kalman heading, the default). The legacy `fused` heading (complementary filter: low-passed magnetometer + high-passed gyro) gives 763 m mean on the same drive.
 
@@ -51,7 +51,7 @@ cd Automotive-Dead-Reckoning
 # 2. Create a virtual environment (using the in-repo .venv keeps it isolated)
 python3 -m venv .venv
 
-# 3. Install dependencies (numpy, pandas, scipy, matplotlib, rosbags)
+# 3. Install dependencies (numpy, pandas, scipy, matplotlib, rosbags; folium, utm, staticmap for the map overlay)
 .venv/bin/pip install -r requirements.txt
 
 # 4. Verify the install works
@@ -109,7 +109,7 @@ build/<dataset>/{imu.csv, gps.csv}                 flat CSVs (quaternion preserv
 config/calibration.json                            hard/soft iron, biases, mount tilt, noise floors
         │
         ▼   scripts/yaw.py <dataset>
-build/<dataset>/yaw.csv  +  four yaw plots
+build/<dataset>/yaw.csv  +  five yaw plots
         │
         ▼   scripts/velocity.py <dataset>
 build/<dataset>/velocity.csv  +  3-panel plot  +  GPS-distance comparison
@@ -121,7 +121,7 @@ build/<dataset>/dead_reckoning_comparison.png      ωẊ vs lateral-acc consiste
 build/<dataset>/trajectory_imu_vs_gps.png          final 2D dead-reckoned path vs GPS
 ```
 
-Each stage emits artifacts to `build/<dataset>/` and prints a `new-vs-old` numeric comparison so any refactor is held to a "match or exceed" standard. The `build/` directory is gitignored except for PNG outputs (which are checked in so they're browsable on GitHub).
+Each stage emits artifacts to `build/<dataset>/` (calibration writes `config/calibration.json`), and every stage after the converter prints a `new-vs-old` numeric comparison so any refactor is held to a "match or exceed" standard. The `build/` directory is gitignored except for PNG outputs (which are checked in so they're browsable on GitHub).
 
 ---
 
@@ -189,11 +189,11 @@ Every script except `inspect_bag.py` (which takes only an optional bag path) sup
 | `scripts/inspect_bag.py <bag_dir>` | Dump the schema of `/imu` and `/gps` messages (debug aid for unfamiliar bags) | `data/<bag>/*.mcap` | stdout |
 | `scripts/slice_bag.py <src> <duration_s> <dst>` | Trim a bag down to its leading N seconds (used to make the CI fixture) | source bag | new bag |
 | `scripts/calibration.py` | Magnetometer hard/soft iron + gyro/accel bias + tilt analysis + noise floors | `build/{circle_data, idle_car, engine_on, driving_data}/imu.csv` | `config/calibration.json` + `build/circle_data/magnetometer_calibration.png` |
-| `scripts/yaw.py <dataset>` | All five heading streams (mag, gyro, complementary, quat, Kalman, RTS) | `build/<dataset>/{imu,gps}.csv` + `config/calibration.json` | `build/<dataset>/yaw.csv` + 5 PNGs |
+| `scripts/yaw.py <dataset>` | All seven heading streams (mag, gyro, complementary, quat, GPS-course, Kalman, RTS) | `build/<dataset>/{imu,gps}.csv` + `config/calibration.json` | `build/<dataset>/yaw.csv` + 5 PNGs |
 | `scripts/velocity.py <dataset>` | Fused forward velocity from GPS + IMU | `build/<dataset>/{imu,gps}.csv` + calibration JSON | `velocity.csv` + 2 PNGs + GPS-method comparison CSV |
 | `scripts/dead_reckon.py <dataset>` | ω·V vs ÿ_obs rigid-body sanity check | `build/<dataset>/{imu,velocity}.csv` + calibration JSON | `dead_reckoning_comparison.png` |
 | `scripts/trajectory.py <dataset>` | 2-D path integration in UTM frame with alignment to GPS | `build/<dataset>/{yaw,velocity,gps}.csv` | `trajectory.csv` + `trajectory_imu_vs_gps.png` |
-| `scripts/verify_filter.py <dataset>` | Diagnostic: compares all yaw streams' std on a dataset; flags inconsistencies | `build/<dataset>/yaw.csv` | stdout |
+| `scripts/verify_filter.py <dataset>` | Diagnostic: compares all yaw streams' std on a dataset; flags inconsistencies | `build/<dataset>/{yaw,gps}.csv` (re-runs `yaw.py` first unless `--skip-rerun`) | stdout |
 | `scripts/map_trajectory.py <dataset>` | Overlay GPS + IMU dead-reckoned trajectories on real-world map tiles | `build/<dataset>/{gps,trajectory}.csv` | `trajectory_on_map.{html,kml,png}` |
 
 ---
@@ -307,11 +307,12 @@ Total runtime ~30 s. The fixture calibration JSON at `tests/fixtures/calibration
 │   ├── inspect_bag.py                 # dump bag schema
 │   ├── slice_bag.py                   # cut leading N seconds of a bag
 │   ├── calibration.py                 # produce config/calibration.json
-│   ├── yaw.py                         # five heading streams
+│   ├── yaw.py                         # seven heading streams
 │   ├── velocity.py                    # GPS + IMU fused velocity
 │   ├── dead_reckon.py                 # ωẊ vs ÿ_obs consistency check
 │   ├── trajectory.py                  # final 2-D path + alignment to GPS
-│   └── verify_filter.py               # stationary-data filter regression check
+│   ├── verify_filter.py               # stationary-data filter regression check
+│   └── map_trajectory.py              # GPS + IMU trajectories on map tiles
 ├── tests/fixtures/                    # CI fixture bag + pinned calibration snapshot
 ├── .github/workflows/ci.yml           # CI definition
 ├── circle_data/, driving_data/        # original lab submission preserved for reference
