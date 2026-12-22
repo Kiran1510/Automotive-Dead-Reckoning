@@ -4,6 +4,9 @@ filtered lateral acceleration.
 For a vehicle in horizontal-plane motion with the IMU near the rotation axis:
     a_y_obs  ≈  omega_z · v_forward
 
+where a_y_obs is the acceleration towards the car's right, -acc_y: the VN-100 is
+mounted facing the rear of the car, so its y axis points left (see velocity.py).
+
 When the two curves agree, the velocity, yaw-rate, and accelerometer estimates
 are mutually consistent. A persistent offset reveals a stale bias.
 
@@ -59,13 +62,13 @@ def main():
     gyro_z_bias = float(cal["gyroscope"]["bias_rad_s"][2])
     acc_y_rest = float(cal["accelerometer"]["at_rest_m_s2"][1])
 
-    # NEW: bias-corrected both signals.
+    # NEW: bias-corrected both signals. Rightward acceleration is -acc_y (IMU faces the rear).
     omega_xdot_new = (gyro_z - gyro_z_bias) * vel_fused
-    y_obs_new = lpf(acc_y - acc_y_rest, fs, LATERAL_ACC_CUTOFF_HZ, BUTTERWORTH_ORDER)
+    y_obs_new = lpf(-(acc_y - acc_y_rest), fs, LATERAL_ACC_CUTOFF_HZ, BUTTERWORTH_ORDER)
 
-    # OLD: raw gyro_z, raw acc_y -- this is what dead_reckon_comparison.py did.
+    # OLD: raw gyro_z, raw acc_y -- what dead_reckon_comparison.py did, apart from the sign.
     omega_xdot_old = gyro_z * vel_fused
-    y_obs_old = lpf(acc_y, fs, LATERAL_ACC_CUTOFF_HZ, BUTTERWORTH_ORDER)
+    y_obs_old = lpf(-acc_y, fs, LATERAL_ACC_CUTOFF_HZ, BUTTERWORTH_ORDER)
 
     res_new = omega_xdot_new - y_obs_new
     res_old = omega_xdot_old - y_obs_old
@@ -92,7 +95,7 @@ def main():
     print(f"    gyro_z bias:   {gyro_z_bias:+.4e} rad/s")
     print(f"    acc_y at rest: {acc_y_rest:+.4f} m/s²   (mounting tilt + sensor bias)")
     print()
-    print("  residual = (omega_z · v_fused) - LPF(acc_y) :")
+    print("  residual = (omega_z · v_fused) - LPF(-acc_y) :")
     print(f"    {'method':<30} {'mean':>10} {'std':>10} {'RMS':>10} {'max':>10}")
     for s in (s_new, s_old):
         print(f"    {s['label']:<30} {s['mean']:+10.4f} {s['std']:10.4f} {s['rms']:10.4f} {s['max']:10.4f}")
@@ -103,7 +106,7 @@ def main():
     print()
     delta_mean = s_new["mean"] - s_old["mean"]
     delta_std = s_new["std"] - s_old["std"]
-    print(f"  mean shift NEW - OLD: {delta_mean:+.4f} m/s²  (matches +acc_y_rest = {acc_y_rest:+.4f},")
+    print(f"  mean shift NEW - OLD: {delta_mean:+.4f} m/s²  (matches -acc_y_rest = {-acc_y_rest:+.4f},")
     print( "    expected since NEW subtracts the idle_car bias from acc_y).")
     print(f"  std diff NEW - OLD:   {delta_std:+.4f} m/s²  (~zero -> dynamics agreement is the same).")
     print()
@@ -115,7 +118,7 @@ def main():
 
     fig, ax = plt.subplots(figsize=(14, 6))
     ax.plot(t, omega_xdot_new, "b-", linewidth=1.5, label="ωẊ  (modeled, gyro·vel)")
-    ax.plot(t, y_obs_new, "r-", linewidth=1.5, label="filtered ÿ_obs  (observed, bias-corrected)")
+    ax.plot(t, y_obs_new, "r-", linewidth=1.5, label="filtered ÿ_obs  (observed, -acc_y, bias-corrected)")
     ax.set_xlabel("time (s)")
     ax.set_ylabel("acceleration (m/s²)")
     ax.set_title(f"{args.dataset}: dead reckoning consistency  "

@@ -107,12 +107,15 @@ def main():
     un = gps["utm_northing"].to_numpy()
 
     # ---- IMU velocity, NEW (idle_car at-rest as bias) and OLD (first 10s of drive) ----
+    # The VN-100 is mounted facing the rear of the car: its x axis points backwards (the
+    # original lab report noted this but the code never applied it), so forward
+    # acceleration is -acc_x. The correlation printed below checks the sign on the data.
     acc_x_bias_new = float(cal["accelerometer"]["at_rest_m_s2"][0])
-    vel_imu_new = integrate.cumulative_trapezoid(acc_x - acc_x_bias_new, t_imu, initial=0)
+    vel_imu_new = integrate.cumulative_trapezoid(-(acc_x - acc_x_bias_new), t_imu, initial=0)
 
     mask_old = t_imu < STATIONARY_WINDOW_S
     acc_x_bias_old = float(np.mean(acc_x[mask_old]))
-    vel_imu_old = integrate.cumulative_trapezoid(acc_x - acc_x_bias_old, t_imu, initial=0)
+    vel_imu_old = integrate.cumulative_trapezoid(-(acc_x - acc_x_bias_old), t_imu, initial=0)
 
     # Was that window stationary? Compare its gyro std with idle_car's (from calibration.py's
     # noise floors, when the calibration file has them), using calibration.py's 5x test.
@@ -181,6 +184,12 @@ def main():
     diff = vel_fused_new - vel_fused_old
     print(f"    max|diff|: {np.max(np.abs(diff)):.4f} m/s")
     print(f"    RMS|diff|: {np.sqrt(np.mean(diff ** 2)):.4f} m/s")
+    print()
+    # Above the cutoff the IMU term should follow the GPS speed's own high-frequency part;
+    # a negative correlation would mean the forward-acceleration sign is wrong.
+    corr_hf = float(np.corrcoef(v_imu_hpf, v_gps_on_imu_new - v_gps_lpf)[0, 1])
+    print(f"  sign check: corr(IMU speed HPF, GPS speed - LPF(GPS speed)) = {corr_hf:+.3f}"
+          f"  (only meaningful on recordings much longer than 1/{COMPLEMENTARY_CUTOFF_HZ:.2f} Hz)")
     print()
 
     # ---- Save velocity.csv ----

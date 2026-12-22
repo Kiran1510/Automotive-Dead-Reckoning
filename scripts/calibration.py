@@ -100,11 +100,12 @@ def radius_residual_std(mag_xy: np.ndarray, hard_iron: np.ndarray, soft_iron: np
 def tilt_from_acc(acc_xyz: np.ndarray) -> dict:
     """Decompose a stationary acc reading into pitch / roll / |a| / g-scale error.
 
-    Convention: IMU x = vehicle forward, y = lateral, z = down (so at rest the body-frame
-    gravity vector should point along -z if perfectly level).
+    Convention: IMU x, y, z = the VN-100's own axes, z down (so at rest the accelerometer
+    reads -g along z if perfectly level). The VN-100 is mounted facing the rear of the car,
+    so x points backwards and y to the left (see velocity.py).
 
-      pitch_deg = asin(acc_x / |a|) -- positive means IMU x-axis points slightly down
-                  (i.e. vehicle nose is angled UP relative to the level horizon)
+      pitch_deg = asin(acc_x / |a|) -- positive means the IMU x-axis (towards the rear)
+                  points slightly up
       roll_deg  = asin(-acc_y / |a|) -- positive means right-side-up roll
     """
     a = np.asarray(acc_xyz, dtype=float)
